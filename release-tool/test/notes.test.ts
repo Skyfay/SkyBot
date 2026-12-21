@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  advisoryIds,
+  advisoryUrl,
   autoSubtitle,
   breakingText,
   bumpOf,
@@ -294,4 +296,32 @@ describe("release title", () => {
     expect(versionFromPullRequestTitle("Merge dev")).toBeNull()
   })
 
+})
+
+describe("security advisories", () => {
+  const id = "GHSA-abcd-2345-wxyz"
+
+  it("reads Advisory lines, each id once, also several on one line, not in comments", () => {
+    expect(advisoryIds(`Fixes the leak.\n\nAdvisory: ${id}\nadvisories: ghsa-ABCD-2345-WXYZ, GHSA-qqqq-rrrr-ssss\n<!-- Advisory: GHSA-hide-hide-hide -->`)).toEqual([
+      id,
+      "GHSA-qqqq-rrrr-ssss",
+    ])
+    expect(advisoryIds(`See ${id} somewhere`)).toEqual([])
+    expect(advisoryIds(null)).toEqual([])
+    expect(advisoryUrl(repo, id)).toBe(`https://github.com/Skyfay/SkyLearn/security/advisories/${id}`)
+  })
+
+  it("links the advisory and thanks its credits like a reporter, never maintainers or bots, each once", () => {
+    const advisories = [{ id, url: advisoryUrl(repo, id), credits: ["finder", "Skyfay", "helper[bot]", "Finder"] }]
+    const p = pr(9, "account: Close the session leak", ["security"], { advisories, body: "Reported-by: @finder" })
+    expect(thanksOf(p, config, "Skyfay")).toEqual(["finder"])
+    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([
+      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) Thanks @finder ${link(9)}`,
+    ])
+  })
+
+  it("keeps the link when the credits could not be read", () => {
+    const p = pr(10, "account: Close it", ["security"], { advisories: [{ id, url: advisoryUrl(repo, id), credits: null }] })
+    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id}))`])
+  })
 })

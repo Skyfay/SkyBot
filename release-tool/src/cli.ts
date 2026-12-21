@@ -14,6 +14,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { labelOf, loadConfig, type Config } from "./config.ts"
 import {
+  advisoryIds,
+  advisoryUrl,
   autoSubtitle,
   bumpOf,
   coAuthors,
@@ -111,6 +113,32 @@ function closingIssues(repo: string, n: number): { number: number; url: string }
   return (JSON.parse(out || "[]") as { number: number; url: string }[]).map((i) => ({ number: i.number, url: i.url }))
 }
 
+/** Advisories whose credits could not be read, for the run summary. */
+const unreadAdvisories: { pr: number; id: string }[] = []
+
+/**
+ * The logins GitHub credits on a repository security advisory. A published one is readable with
+ * any token; a draft only with a token that may read the repository's security advisories
+ * (GH_ADVISORY_TOKEN, for example a GitHub App token; the workflow token of GitHub Actions cannot).
+ * Null when it cannot be read.
+ */
+function advisoryCredits(repo: string, id: string): string[] | null {
+  const token = process.env.GH_ADVISORY_TOKEN || process.env.GH_TOKEN
+  try {
+    const out = execFileSync("gh", ["api", `repos/${repo}/security-advisories/${id}`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, ...(token ? { GH_TOKEN: token } : {}) },
+    })
+    const advisory = JSON.parse(out) as { credits_detailed?: { user?: { login?: string } }[]; credits?: { login?: string }[] }
+    const logins = [...(advisory.credits_detailed ?? []).map((c) => c.user?.login), ...(advisory.credits ?? []).map((c) => c.login)]
+    return [...new Set(logins.filter((l): l is string => !!l))]
+  } catch {
+    return null
+  }
+}
+
 function pullRequest(repo: string, n: number): PullRequest {
   const pr = gh<ApiPull>([`repos/${repo}/pulls/${n}`])
   return {
@@ -124,6 +152,11 @@ function pullRequest(repo: string, n: number): PullRequest {
       ...coAuthors(c.commit.message),
     ]),
     issues: closingIssues(repo, n),
+    advisories: advisoryIds(pr.body).map((id) => {
+      const credits = advisoryCredits(repo, id)
+      if (credits === null) unreadAdvisories.push({ pr: n, id })
+      return { id, url: advisoryUrl(repo, id), credits }
+    }),
     headRef: pr.head.ref,
     baseRef: pr.base.ref,
   }
@@ -157,6 +190,10 @@ function notesFor(repo: string, version: string, since: string | null, head: str
     return { version, title, autoTitle: releaseTitle(version, null), body: renderInitialBody(overview, version, config), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
+  for (const { pr, id } of unreadAdvisories) {
+    console.log(`::warning::The credits of ${id} (#${pr}) could not be read, so nobody is thanked for it. Add a \`Reported-by: @login\` line to #${pr}, or give the release a token that may read security advisories (GH_ADVISORY_TOKEN).`)
+    summary(`⚠️ Credits of ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} for the thanks.`)
+  }
   const list = sections(prs, config, repo, repo.split("/")[0])
   const auto = autoSubtitle(list, config)
   return {

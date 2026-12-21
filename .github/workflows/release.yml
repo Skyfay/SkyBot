@@ -61,6 +61,9 @@ on:
       dockerhub-token:
         description: A Docker Hub access token of dockerhub-username.
         required: false
+      advisory-token:
+        description: A token that may read the repository's security advisories, so the credits of draft advisories are thanked (the workflow token cannot read drafts).
+        required: false
     outputs:
       release:
         description: "`true` when this push is a release (also in a dry run)."
@@ -112,6 +115,7 @@ jobs:
       - id: info
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_ADVISORY_TOKEN: ${{ secrets.advisory-token }}
           DRY_RUN: ${{ inputs.dry-run }}
           TAG: ${{ inputs.tag }}
         run: |
