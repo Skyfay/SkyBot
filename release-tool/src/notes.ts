@@ -380,33 +380,11 @@ export function renderInitialBody(overview: string, version: string, config: Con
 }
 
 /**
- * The automatic subtitle of a release: the texts of its feature titles (without scope) in the
- * order of the notes. Only titles of at most `subtitle.titleLength` characters are used, never cut;
- * at most `subtitle.features` of them, as many as fit in `subtitle.maxLength` with " and more" when
- * some are left out. Null without a short enough feature title.
- */
-export function autoSubtitle(list: NotesSection[], config: Config): string | null {
-  const features = list.find((s) => s.id === "feature")?.prs ?? []
-  const texts = features.map((pr) => splitTitle(pr.title, config).text.replace(/[.\s]+$/, ""))
-  const { features: count, maxLength, titleLength } = config.subtitle
-  const short = texts.filter((t) => t.length <= titleLength)
-  const picked: string[] = []
-  for (const text of short) {
-    if (picked.length >= count) break
-    const next = [...picked, text]
-    const more = texts.length > next.length ? " and more" : ""
-    if (next.join(", ").length + more.length > maxLength) break
-    picked.push(text)
-  }
-  if (!picked.length) return null
-  return picked.join(", ") + (texts.length > picked.length ? " and more" : "")
-}
-
-/**
  * What the title of a release pull request names: `Release - Device pairing`, `Release: Device
  * pairing`, `Release Device pairing` or with a version, `Release v1.2.0 - Device pairing`,
  * `v1.2.0 - Device pairing`. The version is optional (the version file decides it); a title that
- * does not start with `Release` or a version (`Dev`), and plain `Release`, name nothing.
+ * does not start with `Release` or a version (`Dev`), and plain `Release`, name nothing: the
+ * release then has no subtitle.
  */
 export function parseReleasePullRequestTitle(title: string): { version: string | null; subtitle: string | null } {
   const t = title.trim()

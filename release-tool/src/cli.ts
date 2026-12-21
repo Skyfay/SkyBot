@@ -30,14 +30,13 @@ import {
   releasedComment,
   RELEASED_MARKER,
   RELEASE_PULL_HINT,
-  releasePullRequestTitle,
+  RELEASE_PULL_TITLE,
   type Override,
 } from "./bot.ts"
 import { labelOf, loadConfig, type Config } from "./config.ts"
 import {
   advisoryIds,
   advisoryUrl,
-  autoSubtitle,
   bodyProblem,
   bumpOf,
   coAuthors,
@@ -213,8 +212,8 @@ function currentVersion(): string {
   return readVersion(fs.readFileSync(path.join(root, pathOf(file)), "utf8"), file)
 }
 
-/** `subtitle` is the one the release gets (named or automatic), `autoSubtitle` the automatic one. */
-type Notes = { version: string; title: string; body: string; subtitle: string | null; autoSubtitle: string | null; prs: PullRequest[]; since: string | null }
+/** `subtitle` is the one the title of the release pull request names, or null. */
+type Notes = { version: string; title: string; body: string; subtitle: string | null; prs: PullRequest[]; since: string | null }
 
 /**
  * The notes of `version` from the pull requests merged after `since` up to `head`. Without `since`
@@ -223,7 +222,7 @@ type Notes = { version: string; title: string; body: string; subtitle: string | 
 function notesFor(repo: string, version: string, since: string | null, head: string, subtitle: string | null, intro: string | null = null): Notes {
   if (!since && config.initialRelease) {
     const overview = fs.readFileSync(path.join(root, config.initialRelease), "utf8")
-    return { version, title: releaseTitle(version), subtitle, autoSubtitle: null, body: renderInitialBody(overview, version, config, subtitle, intro), prs: [], since }
+    return { version, title: releaseTitle(version), subtitle, body: renderInitialBody(overview, version, config, subtitle, intro), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
@@ -231,13 +230,11 @@ function notesFor(repo: string, version: string, since: string | null, head: str
     summary(`⚠️ Credits of ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} for the thanks.`)
   }
   const list = sections(prs, config, repo, repo.split("/")[0])
-  const auto = autoSubtitle(list, config)
   return {
     version,
     title: releaseTitle(version),
-    subtitle: subtitle ?? auto,
-    autoSubtitle: auto,
-    body: renderBody(list, notices(prs, config), version, config, subtitle ?? auto, intro),
+    subtitle,
+    body: renderBody(list, notices(prs, config), version, config, subtitle, intro),
     prs,
     since,
   }
@@ -283,8 +280,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
-  summary(`Title: ${notes.title}, subtitle on top of the notes: ${notes.autoSubtitle ?? "none"}`)
-  summary("Release pull request title: `Release` for this subtitle, or `Release - <subtitle>` for your own (no version needed).")
+  summary(`Title: ${notes.title}. Release pull request title: \`Release\`, or \`Release - <subtitle>\` for a heading on top of the notes (no version needed).`)
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -382,8 +378,8 @@ function checkReleasePr(title: string, body: string | null): void {
   if (named && named !== version) fail(`The title names ${named}, but the version is ${version}. Leave the version out (\`Release - <subtitle>\`) or write ${version}.`)
   const subtitle = subtitleFromPullRequestTitle(title)
   summary(`Release pull request for v${version}.`)
-  summary(subtitle ? `Release ${releaseTitle(version)} with the subtitle: ${subtitle}` : `Release ${releaseTitle(version)} with the automatic subtitle (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
-  summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes, under the subtitle." : "No intro: text in the description of this pull request would go on top of the release notes.")
+  summary(subtitle ? `Release ${releaseTitle(version)} with the subtitle: ${subtitle}` : `Release ${releaseTitle(version)} without a subtitle; write \`Release - <subtitle>\` for one.`)
+  summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes." : "No intro: text in the description of this pull request would go on top of the release notes.")
 }
 
 // ── Release bot ─────────────────────────────────────────────
@@ -520,8 +516,7 @@ function releasePr(dryRun: boolean): void {
 function openReleasePull(repo: string, version: string, all: string[], dryRun: boolean): void {
   const open = openPulls(repo, config.devBranch, config.releaseBranch)[0]
   if (open) return summary(`The release pull request is open: ${open.html_url}`)
-  const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
-  const title = releasePullRequestTitle(notes.subtitle)
+  const title = RELEASE_PULL_TITLE
   if (dryRun) return summary(`Would open the release pull request ${config.devBranch} → ${config.releaseBranch} for ${version}: ${title}`)
   const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: RELEASE_PULL_HINT, head: config.devBranch, base: config.releaseBranch })
   summary(`Opened the release pull request ${created.html_url}: ${title}`)

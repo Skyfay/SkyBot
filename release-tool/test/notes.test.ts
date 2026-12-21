@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import {
   advisoryIds,
   advisoryUrl,
-  autoSubtitle,
   bodyProblem,
   breakingText,
   closingKeyword,
@@ -326,33 +325,9 @@ describe("tag message", () => {
 })
 
 describe("release title", () => {
-  const features = (...titles: string[]) => sections(titles.map((t, i) => pr(i + 1, t, ["feature"])), config, repo, "Skyfay")
-
-  it("is the version alone without features", () => {
-    expect(autoSubtitle(sections([pr(1, "learning: Fix it", ["fix"])], config, repo, "Skyfay"), config)).toBeNull()
+  it("is the version alone", () => {
     expect(releaseTitle("1.2.0")).toBe("v1.2.0")
-  })
-
-  it("takes up to three feature titles without their scope, in the order of the notes", () => {
-    expect(autoSubtitle(features("account: Device pairing", "learning: Instant branding"), config)).toBe("Instant branding, Device pairing")
-    expect(autoSubtitle(features("stats: Gems", "learning: Forecast", "packs: Moons", "packs: Stars"), config)).toBe("Forecast, Moons, Stars and more")
     expect(releaseTitle("v1.2.0")).toBe("v1.2.0")
-  })
-
-  it("skips long titles instead of cutting them, and says when some are left out", () => {
-    const sub = autoSubtitle(features("learning: Show the topics that are new or have grown since your last visit", "packs: Constellations"), config)
-    expect(sub).toBe("Constellations and more")
-    expect(autoSubtitle(features(`learning: ${"Word ".repeat(12).trim()}`), config)).toBeNull()
-    const many = autoSubtitle(features("learning: Show the due forecast now", "packs: Add the times tables to 20", "stats: Share your public profile"), config)!
-    expect(many.length).toBeLessThanOrEqual(config.subtitle.maxLength)
-    expect(many).toBe("Show the due forecast now and more")
-    expect(many).not.toContain("…")
-  })
-
-  it("is the same for the same pull requests", () => {
-    const a = autoSubtitle(features("packs: Moons", "learning: Forecast"), config)
-    const b = autoSubtitle(features("packs: Moons", "learning: Forecast"), config)
-    expect(a).toBe(b)
   })
 
   it("reads the subtitle from the title of the release pull request, the version is optional", () => {
