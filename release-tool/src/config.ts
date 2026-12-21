@@ -31,6 +31,11 @@ export type Config = {
   categories: Category[]
   hidden: Hidden[]
   unlabeled: { title: string; bump: Bump }
+  /** The labels that steer the release preparation pull request: `release: major`, ..., `release: beta`. */
+  releaseLabelPrefix: string
+  releaseLabels: Hidden[]
+  /** The branch of the release preparation pull request the bot keeps up to date. */
+  releasePrepareBranch: string
   /** The scopes a title starts with, in the order the notes group them. Without any, titles need no scope. */
   scopes: Scope[]
   /** Scopes only for pull requests labelled internal. */

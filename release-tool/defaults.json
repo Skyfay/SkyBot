@@ -14,6 +14,14 @@
   "hidden": [
     { "id": "internal", "color": "ededed", "description": "Not in the release notes: CI, tests, refactoring, follow-ups to unreleased work" }
   ],
+  "releaseLabelPrefix": "release: ",
+  "releaseLabels": [
+    { "id": "major", "color": "b60205", "description": "on the release preparation pull request: the next release is a major version" },
+    { "id": "minor", "color": "1d76db", "description": "on the release preparation pull request: the next release is a minor version" },
+    { "id": "patch", "color": "0e8a16", "description": "on the release preparation pull request: the next release is a patch version" },
+    { "id": "beta", "color": "fbca04", "description": "on the release preparation pull request: the next release is a prerelease X.Y.Z-beta.N" }
+  ],
+  "releasePrepareBranch": "skyfay/release-next",
   "unlabeled": { "title": "Other Changes", "bump": "patch" },
   "internalScopes": [
     { "id": "ci", "description": "GitHub Actions" },
