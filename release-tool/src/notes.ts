@@ -309,21 +309,26 @@ export function dockerSection(version: string, docker: Config["docker"]): string
   ].join("\n")
 }
 
-/** The body of a release: the notices, the sections and the Docker section. */
-export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config): string {
+/** The subtitle as the heading on top of the release body, when there is one. */
+export function subtitleHeading(subtitle: string | null): string[] {
+  return subtitle ? [`## ${subtitle}`, ""] : []
+}
+
+/** The body of a release: the subtitle, the notices, the sections and the Docker section. */
+export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, subtitle: string | null = null): string {
   const out: string[] = []
   for (const n of notesOnTop) out.push(n, "")
   for (const s of list) out.push(`### ${s.title}`, "", ...s.entries, "")
   const docker = dockerSection(version, config.docker)
   if (docker) out.push(docker)
   if (!out.length) out.push("Maintenance release without user-facing changes.")
-  return out.join("\n").trimEnd() + "\n"
+  return [...subtitleHeading(subtitle), ...out].join("\n").trimEnd() + "\n"
 }
 
-/** The body of the first release: a hand-written overview and the Docker section. */
-export function renderInitialBody(overview: string, version: string, config: Config): string {
+/** The body of the first release: the subtitle, a hand-written overview and the Docker section. */
+export function renderInitialBody(overview: string, version: string, config: Config, subtitle: string | null = null): string {
   const docker = dockerSection(version, config.docker)
-  return `${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
+  return `${subtitle ? `## ${subtitle}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
 }
 
 /**
@@ -375,8 +380,20 @@ export function versionFromPullRequestTitle(title: string): string | null {
   return parseReleasePullRequestTitle(title).version
 }
 
-/** The title of a release: `vX.Y.Z - <subtitle>`, or only the version without one. */
-export function releaseTitle(version: string, subtitle: string | null): string {
-  const tag = `v${version.replace(/^v/, "")}`
-  return subtitle ? `${tag} - ${subtitle}` : tag
+/**
+ * The message of the annotated release tag: `vX.Y.Z - <subtitle>`. A prerelease without a subtitle
+ * says what it is a prerelease of (`v1.2.0-beta.1 - Beta of v1.2.0`), a release without one is the
+ * tag alone.
+ */
+export function tagMessage(version: string, subtitle: string | null): string {
+  const tag = releaseTitle(version)
+  if (subtitle) return `${tag} - ${subtitle}`
+  const pre = /^v?(\d+\.\d+\.\d+)-([A-Za-z]+)/.exec(version)
+  if (pre) return `${tag} - ${pre[2][0].toUpperCase()}${pre[2].slice(1)} of v${pre[1]}`
+  return tag
+}
+
+/** The title of a release: always the tag `vX.Y.Z`. The subtitle is the heading on top of the body. */
+export function releaseTitle(version: string): string {
+  return `v${version.replace(/^v/, "")}`
 }

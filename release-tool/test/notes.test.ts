@@ -17,6 +17,7 @@ import {
   pullRequestOfMerge,
   releaseTitle,
   renderBody,
+  tagMessage,
   renderInitialBody,
   reportedBy,
   sectionOf,
@@ -240,6 +241,14 @@ describe("release body", () => {
     expect(dockerSection("1.0.0", null)).toBeNull()
   })
 
+  it("starts with the subtitle as a heading", () => {
+    const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
+    const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "Flags and more")
+    expect(body).toBe(["## Flags and more", "", "> ⚠️ **Before updating:** Back up.", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(renderBody([], [], "1.0.1", { ...config, docker: null }, null)).toBe("Maintenance release without user-facing changes.\n")
+    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello")).toBe("## Hello\n\nFirst version.\n")
+  })
+
   it("says so when nothing is listed and there is no image", () => {
     expect(renderBody([], [], "1.0.1", { ...config, docker: null })).toBe("Maintenance release without user-facing changes.\n")
   })
@@ -250,18 +259,27 @@ describe("release body", () => {
   })
 })
 
+describe("tag message", () => {
+  it("is the tag with the subtitle", () => {
+    expect(tagMessage("1.1.0", "New topics, US and Austrian states, constellations")).toBe("v1.1.0 - New topics, US and Austrian states, constellations")
+    expect(tagMessage("1.1.1", null)).toBe("v1.1.1")
+    expect(tagMessage("5.0.0-beta.1", null)).toBe("v5.0.0-beta.1 - Beta of v5.0.0")
+    expect(tagMessage("5.0.0-beta.2", "Pairing")).toBe("v5.0.0-beta.2 - Pairing")
+  })
+})
+
 describe("release title", () => {
   const features = (...titles: string[]) => sections(titles.map((t, i) => pr(i + 1, t, ["feature"])), config, repo, "Skyfay")
 
   it("is the version alone without features", () => {
     expect(autoSubtitle(sections([pr(1, "learning: Fix it", ["fix"])], config, repo, "Skyfay"), config)).toBeNull()
-    expect(releaseTitle("1.2.0", null)).toBe("v1.2.0")
+    expect(releaseTitle("1.2.0")).toBe("v1.2.0")
   })
 
   it("takes up to three feature titles without their scope, in the order of the notes", () => {
     expect(autoSubtitle(features("account: Device pairing", "learning: Instant branding"), config)).toBe("Instant branding, Device pairing")
     expect(autoSubtitle(features("stats: Gems", "learning: Forecast", "packs: Moons", "packs: Stars"), config)).toBe("Forecast, Moons, Stars and more")
-    expect(releaseTitle("1.2.0", "Device pairing")).toBe("v1.2.0 - Device pairing")
+    expect(releaseTitle("v1.2.0")).toBe("v1.2.0")
   })
 
   it("skips long titles instead of cutting them, and says when some are left out", () => {
