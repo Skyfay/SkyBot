@@ -139,11 +139,11 @@ describe("titles of pull requests", () => {
     expect(check("ci: Split the workflows", feature)).toContain("only for pull requests labelled `changelog: internal`")
   })
 
-  it("refuses a lower-case text, bracket tags, a full stop and long titles", () => {
+  it("refuses a lower-case text, bracket tags and a full stop, but no length", () => {
     expect(check("learning: show it", feature)).toContain("capital")
     expect(check("learning: [WIP] Add flags", feature)).toContain("brackets")
     expect(check("packs: Add flags.", feature)).toContain("full stop")
-    expect(check(`packs: ${"A".repeat(90)}`, feature)).toContain("90")
+    expect(check(`packs: ${"A".repeat(120)}`, feature)).toBeNull()
   })
 
   it("needs no scope in a repository without scopes, but refuses type prefixes", () => {

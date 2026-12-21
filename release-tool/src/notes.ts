@@ -142,7 +142,7 @@ export function splitTitle(title: string, config: Config): { scope: string | nul
  * The message of the title check, or null when the title can be a line in the release notes:
  * `<scope>: <Text>` with a scope of the config (an internal one only for internal pull requests;
  * no scope needed when the repository has none), the text starting with a capital letter, no tag
- * in brackets, no full stop, at most 90 characters.
+ * in brackets, no full stop.
  */
 export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author">, config: Config): string | null {
   const t = pr.title.trim()
@@ -166,7 +166,6 @@ export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author"
   if (/^\[[^\]]*\]/.test(text)) return "Write the title without a tag in brackets."
   if (!/^[A-Z0-9`"]/.test(text)) return "Start the text with a capital letter."
   if (/[.]$/.test(text)) return "Write the title without a full stop at the end."
-  if (t.length > 90) return "Keep the title under 90 characters; longer explanations go in a `## Changelog` section of the description."
   return null
 }
 

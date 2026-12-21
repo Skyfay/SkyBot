@@ -39,7 +39,7 @@ Each pull request gets exactly one label. All of them start with `changelog: `, 
 
 ### Title
 
-The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `deps`, `repo`, `refactor`) without `changelog: internal`, a lower-case text, a tag in brackets, a full stop at the end and more than 90 characters. Without scopes it refuses a type prefix like `feat:`.
+The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `deps`, `repo`, `refactor`) without `changelog: internal`, a lower-case text, a tag in brackets and a full stop at the end. There is no length limit. Without scopes it refuses a type prefix like `feat:`.
 
 ### Sections of the description
 
