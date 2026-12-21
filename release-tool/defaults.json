@@ -1,0 +1,34 @@
+{
+  "$comment": "Shared defaults of every repository. A repository's .github/release.json adds to them (see README.md). The order of `categories` is the order of the sections in the release notes; `bump` is the version step a section asks for, the largest one wins. `changelog: breaking` asks for a minor step: a major version is only ever chosen by hand.",
+  "labelPrefix": "changelog: ",
+  "categories": [
+    { "id": "breaking", "title": "⚠️ Breaking Changes", "bump": "minor", "color": "b60205", "description": "needs action from users or admins" },
+    { "id": "security", "title": "🔒 Security", "bump": "patch", "color": "5319e7", "description": "security fix or hardening" },
+    { "id": "feature", "title": "✨ Features", "bump": "minor", "color": "1d76db", "description": "new feature" },
+    { "id": "improvement", "title": "🚀 Improvements", "bump": "minor", "color": "a2eeef", "description": "better behaviour of an existing feature" },
+    { "id": "fix", "title": "🐛 Bug Fixes", "bump": "patch", "color": "d73a4a", "description": "bug fix" },
+    { "id": "performance", "title": "⚡ Performance", "bump": "patch", "color": "fbca04", "description": "faster or lighter" },
+    { "id": "translations", "title": "🌐 Translations", "bump": "patch", "color": "bfdadc", "description": "texts and languages" },
+    { "id": "docs", "title": "📝 Documentation", "bump": "patch", "color": "0075ca", "description": "documentation" }
+  ],
+  "hidden": [
+    { "id": "internal", "color": "ededed", "description": "Not in the release notes: CI, tests, refactoring, follow-ups to unreleased work" }
+  ],
+  "unlabeled": { "title": "Other Changes", "bump": "patch" },
+  "internalScopes": [
+    { "id": "ci", "description": "GitHub Actions" },
+    { "id": "tests", "description": "unit and end-to-end tests" },
+    { "id": "release", "description": "release notes and tooling" },
+    { "id": "deps", "description": "dependency updates" },
+    { "id": "repo", "description": "README, CLAUDE.md, CONTRIBUTING and other repository files" },
+    { "id": "refactor", "description": "code changes nobody notices" }
+  ],
+  "maintainers": [],
+  "releaseBranch": "main",
+  "devBranch": "dev",
+  "versionFiles": ["package.json"],
+  "prerelease": false,
+  "docker": null,
+  "initialRelease": null,
+  "subtitle": { "features": 3, "maxLength": 60 }
+}

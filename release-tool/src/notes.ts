@@ -1,0 +1,353 @@
+// Pure parts of the release notes: which pull requests count, how they read, the bump, the title
+// and the release body. Everything that talks to git or GitHub is in cli.ts.
+
+import { labelOf, type Bump, type Category, type Config } from "./config.ts"
+import { dockerTags, nextVersion } from "./version.ts"
+
+export type PullRequest = {
+  number: number
+  title: string
+  body: string | null
+  labels: string[]
+  author: string
+  /** Logins of everyone who wrote a commit of the pull request, co-authors included. */
+  contributors: string[]
+  /** The issues the pull request closes (GitHub's closing references). */
+  issues: { number: number; url: string }[]
+  headRef: string
+  baseRef: string
+}
+
+/**
+ * The pull request body without HTML comments (the template's hints). Repeated until nothing is
+ * left, so a comment hidden inside another one (`<!-<!-- -->- -->`) cannot survive the removal.
+ */
+export function withoutComments(body: string): string {
+  let text = body
+  for (;;) {
+    const next = text.replace(/<!--[\s\S]*?-->/g, "")
+    if (next === text) return text
+    text = next
+  }
+}
+
+const MERGE_SUBJECT = /^Merge pull request #(\d+) from /
+
+/** Pull request numbers from merge commit subjects, oldest first, each once. */
+export function mergedPullRequests(subjectsNewestFirst: string[]): number[] {
+  const numbers: number[] = []
+  for (const subject of [...subjectsNewestFirst].reverse()) {
+    const match = MERGE_SUBJECT.exec(subject)
+    if (match && !numbers.includes(Number(match[1]))) numbers.push(Number(match[1]))
+  }
+  return numbers
+}
+
+/** The pull request number of a merge commit subject, or null. */
+export function pullRequestOfMerge(subject: string): number | null {
+  const m = MERGE_SUBJECT.exec(subject)
+  return m ? Number(m[1]) : null
+}
+
+/** True for a pull request that is a change of its own, not a release or a sync between the long-lived branches. */
+export function isChange(pr: PullRequest, config: Config): boolean {
+  return ![config.devBranch, config.releaseBranch].includes(pr.headRef)
+}
+
+/** True for a pull request opened by a bot (Dependabot, Renovate, ...). */
+export function isBot(login: string): boolean {
+  return login.toLowerCase().endsWith("[bot]")
+}
+
+export type Section = Category | "hidden" | "unlabeled"
+
+/**
+ * The section of a pull request: a category, "hidden" or "unlabeled". The first category in config
+ * order wins. A bot's pull request without a label is hidden: dependency updates are internal.
+ */
+export function sectionOf(pr: Pick<PullRequest, "labels" | "author">, config: Config): Section {
+  const category = config.categories.find((c) => pr.labels.includes(labelOf(config, c.id)))
+  if (category) return category
+  if (config.hidden.some((h) => pr.labels.includes(labelOf(config, h.id)))) return "hidden"
+  if (isBot(pr.author)) return "hidden"
+  return "unlabeled"
+}
+
+export function breakingLabel(config: Config): string {
+  return labelOf(config, "breaking")
+}
+
+/** The headings of the section that tells what breaks and what to do. */
+const BREAKING_HEADINGS = /^(breaking changes?|before updating|upgrade notes)$/i
+
+/** The lines under a heading of the description (`## <name>`), up to the next heading, without comments. */
+function sectionLines(body: string | null, heading: RegExp): string[] | null {
+  if (!body) return null
+  const lines = withoutComments(body).split(/\r?\n/)
+  const start = lines.findIndex((line) => {
+    const m = /^#{2,6}\s+(.+?)\s*$/.exec(line.trim())
+    return m !== null && heading.test(m[1])
+  })
+  if (start < 0) return null
+  const end = lines.findIndex((line, i) => i > start && /^#{1,6}\s/.test(line.trim()))
+  return lines.slice(start + 1, end < 0 ? undefined : end)
+}
+
+/**
+ * The text of a `## Breaking changes` section (or `## Before updating`, `## Upgrade notes`): what
+ * someone running the software must know or do for this change. Its lines are kept, so lists and
+ * paragraphs survive. Null when there is none.
+ */
+export function breakingText(body: string | null): string | null {
+  const lines = sectionLines(body, BREAKING_HEADINGS)
+  if (!lines) return null
+  const text = lines.map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim()
+  return text ? text : null
+}
+
+/**
+ * The bullet lines of a `## Changelog` section in the pull request body, without their bullet.
+ * Empty when there is no such section or it holds no bullets.
+ */
+export function changelogSection(body: string | null): string[] {
+  const lines = sectionLines(body, /^changelog$/i)
+  if (!lines) return []
+  return lines.map((line) => /^\s*[-*]\s+(.+)$/.exec(line)?.[1].trim()).filter((l): l is string => !!l)
+}
+
+/** The message of the label check, or null when the labels are fine. */
+export function labelProblem(pr: Pick<PullRequest, "labels" | "author" | "body">, config: Config): string | null {
+  const section = sectionOf(pr, config)
+  if (section === "unlabeled") {
+    const names = [...config.categories.map((c) => c.id), ...config.hidden.map((h) => h.id)].map((id) => `\`${labelOf(config, id)}\``)
+    return `Add one changelog label to this pull request: ${names.join(", ")}.`
+  }
+  if (pr.labels.includes(breakingLabel(config)) && !breakingText(pr.body)) {
+    return "A breaking change needs a `## Breaking changes` section in the description: what breaks and what to do before or after updating."
+  }
+  return null
+}
+
+const TITLE_SCOPE = /^([a-z][a-z0-9-]*):\s+(.*)$/
+
+/** The scope and the text of a title like `learning: Show the forecast`; scope null without a known one. */
+export function splitTitle(title: string, config: Config): { scope: string | null; text: string } {
+  const t = title.trim()
+  const m = TITLE_SCOPE.exec(t)
+  const known = [...config.scopes, ...config.internalScopes].some((s) => s.id === m?.[1])
+  return m && known ? { scope: m[1], text: m[2].trim() } : { scope: null, text: t }
+}
+
+/**
+ * The message of the title check, or null when the title can be a line in the release notes:
+ * `<scope>: <Text>` with a scope of the config (an internal one only for internal pull requests;
+ * no scope needed when the repository has none), the text starting with a capital letter, no tag
+ * in brackets, no full stop, at most 90 characters.
+ */
+export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author">, config: Config): string | null {
+  const t = pr.title.trim()
+  const internal = sectionOf(pr, config) === "hidden"
+  let text = t
+  if (config.scopes.length) {
+    const allowed = internal ? [...config.scopes, ...config.internalScopes] : config.scopes
+    const list = allowed.map((s) => `\`${s.id}\``).join(", ")
+    const example = `\`${config.scopes[0].id}: Show ...\``
+    const m = TITLE_SCOPE.exec(t)
+    if (!m) return `Start the title with a scope, like ${example}. Scopes: ${list}.`
+    if (!allowed.some((s) => s.id === m[1])) {
+      return config.internalScopes.some((s) => s.id === m[1])
+        ? `The scope \`${m[1]}\` is only for pull requests labelled \`${labelOf(config, config.hidden[0]?.id ?? "internal")}\`. Scopes: ${list}.`
+        : `Unknown scope \`${m[1]}\`. Scopes: ${list}.`
+    }
+    text = m[2].trim()
+  } else if (/^[a-z]+(\([^)]*\))?!?:\s/.test(t)) {
+    return "Write the title without a type prefix like `feat:`."
+  }
+  if (/^\[[^\]]*\]/.test(text)) return "Write the title without a tag in brackets."
+  if (!/^[A-Z0-9`"]/.test(text)) return "Start the text with a capital letter."
+  if (/[.]$/.test(text)) return "Write the title without a full stop at the end."
+  if (t.length > 90) return "Keep the title under 90 characters; longer explanations go in a `## Changelog` section of the description."
+  return null
+}
+
+/** `Reported-by: @a, @b` lines in the pull request body (for example a security report), as logins. */
+export function reportedBy(body: string | null): string[] {
+  if (!body) return []
+  const text = withoutComments(body)
+  return [...text.matchAll(/^\s*reported-by:\s*(.+)$/gim)].flatMap((m) => [...m[1].matchAll(/@([\w-]+(?:\[bot\])?)/g)].map((u) => u[1]))
+}
+
+/** The GitHub login of a co-author from the noreply address GitHub gives every account, or null. */
+export function loginFromEmail(email: string): string | null {
+  return /^(?:\d+\+)?([\w-]+)@users\.noreply\.github\.com$/i.exec(email.trim())?.[1] ?? null
+}
+
+/** `Co-authored-by:` trailers of a commit message, as logins where the address tells. */
+export function coAuthors(message: string): string[] {
+  return [...message.matchAll(/^co-authored-by:.*<([^>]+)>\s*$/gim)].map((m) => loginFromEmail(m[1])).filter((l): l is string => l !== null)
+}
+
+/** Everyone to thank for a pull request: its author, commit authors, co-authors and reporters, without maintainers and bots. */
+export function thanksOf(pr: PullRequest, config: Config, owner: string): string[] {
+  const skip = new Set([owner, ...config.maintainers].map((l) => l.toLowerCase()))
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const login of [pr.author, ...pr.contributors, ...reportedBy(pr.body)]) {
+    const key = login.toLowerCase()
+    if (skip.has(key) || isBot(key) || seen.has(key)) continue
+    seen.add(key)
+    out.push(login)
+  }
+  return out
+}
+
+/** The lines of one pull request in the notes, with its scope, the issues it closes and the thanks. */
+export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: string): string[] {
+  const { scope, text: title } = splitTitle(pr.title, config)
+  const link = `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`
+  // First the issues it closes, then the thanks with the pull request. A line with neither links
+  // the pull request, so every line leads somewhere.
+  const issues = pr.issues.map((i) => ` ([#${i.number}](${i.url}))`).join("")
+  const people = thanksOf(pr, config, owner)
+  const thanks = people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")} ${link}` : ""
+  const tail = issues || thanks ? `${issues}${thanks}` : ` ${link}`
+  const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
+  // A line of the `## Changelog` section may name its own scope; otherwise it takes the title's.
+  return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {
+    const s = line.scope ?? scope
+    return `- ${s ? `**${s}**: ` : ""}${line.text}${tail}`
+  })
+}
+
+export type NotesSection = { id: string; title: string; bump: Bump; prs: PullRequest[]; entries: string[] }
+
+/** The visible sections in config order, the unlabeled pull requests last. Empty sections are left out. */
+export function sections(prs: PullRequest[], config: Config, repo: string, owner: string): NotesSection[] {
+  const byId = new Map<string, NotesSection>()
+  for (const c of config.categories) byId.set(c.id, { id: c.id, title: c.title, bump: c.bump, prs: [], entries: [] })
+  byId.set("", { id: "", title: config.unlabeled.title, bump: config.unlabeled.bump, prs: [], entries: [] })
+  for (const pr of prs.filter((p) => isChange(p, config))) {
+    const section = sectionOf(pr, config)
+    if (section === "hidden") continue
+    byId.get(section === "unlabeled" ? "" : section.id)!.prs.push(pr)
+  }
+  // Grouped by scope in the order of the config, unknown scopes last.
+  const scopeRank = (pr: PullRequest) => {
+    const i = config.scopes.findIndex((s) => s.id === splitTitle(pr.title, config).scope)
+    return i < 0 ? config.scopes.length : i
+  }
+  return [...byId.values()]
+    .filter((s) => s.prs.length)
+    .map((s) => {
+      const sorted = [...s.prs].sort((a, b) => scopeRank(a) - scopeRank(b) || a.number - b.number)
+      return { ...s, prs: sorted, entries: sorted.flatMap((pr) => entriesOf(pr, config, repo, owner)) }
+    })
+}
+
+const RANK: Record<Bump, number> = { patch: 0, minor: 1, major: 2 }
+
+/** The largest bump the sections ask for, or null when there is nothing to release. */
+export function bumpOf(list: NotesSection[]): Bump | null {
+  return list.reduce<Bump | null>((max, s) => (max === null || RANK[s.bump] > RANK[max] ? s.bump : max), null)
+}
+
+/** The automatic next version: the largest bump of the sections on top of the last release. */
+export function autoVersion(lastRelease: string, list: NotesSection[]): string | null {
+  const bump = bumpOf(list)
+  return bump ? nextVersion(lastRelease, bump) : null
+}
+
+/** The notices at the top of a release: the breaking changes, then other update notes. */
+export function notices(prs: PullRequest[], config: Config): string[] {
+  const out: { breaking: boolean; text: string }[] = []
+  for (const pr of prs.filter((p) => isChange(p, config))) {
+    const text = breakingText(pr.body)
+    if (text) out.push({ breaking: pr.labels.includes(breakingLabel(config)), text })
+  }
+  return [...out.filter((n) => n.breaking), ...out.filter((n) => !n.breaking)].map((n) => {
+    const [first, ...rest] = n.text.split("\n")
+    const head = `> ⚠️ **${n.breaking ? "Breaking" : "Before updating"}:** ${first}`
+    return [head, ...rest.map((l) => (l ? `> ${l}` : ">"))].join("\n")
+  })
+}
+
+/** The Docker section at the end of a release body: the image of the version, its other tags and the platforms. */
+export function dockerSection(version: string, docker: Config["docker"]): string | null {
+  if (!docker || !docker.images.length) return null
+  const [tag, ...others] = dockerTags(version)
+  const images = docker.images.map((image) => `\`${image}:${tag}\``).join(", ")
+  return [
+    "### 🐳 Docker",
+    "",
+    `- **${docker.images.length > 1 ? "Images" : "Image"}**: ${images}`,
+    `- **Also tagged as**: ${others.map((t) => `\`${t}\``).join(", ")}`,
+    ...(docker.platforms.length ? [`- **Platforms**: ${docker.platforms.join(", ")}`] : []),
+  ].join("\n")
+}
+
+/** The body of a release: the notices, the sections and the Docker section. */
+export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config): string {
+  const out: string[] = []
+  for (const n of notesOnTop) out.push(n, "")
+  for (const s of list) out.push(`### ${s.title}`, "", ...s.entries, "")
+  const docker = dockerSection(version, config.docker)
+  if (docker) out.push(docker)
+  if (!out.length) out.push("Maintenance release without user-facing changes.")
+  return out.join("\n").trimEnd() + "\n"
+}
+
+/** The body of the first release: a hand-written overview and the Docker section. */
+export function renderInitialBody(overview: string, version: string, config: Config): string {
+  const docker = dockerSection(version, config.docker)
+  return `${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
+}
+
+/** Cuts a text at a word boundary to at most `max` characters, with an ellipsis when it was cut. */
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text
+  const head = text.slice(0, max - 1)
+  const space = head.lastIndexOf(" ")
+  return `${(space > max / 2 ? head.slice(0, space) : head).replace(/[\s,;:–-]+$/, "")}…`
+}
+
+/**
+ * The automatic subtitle of a release: the texts of its feature titles (without scope) in the
+ * order of the notes, at most `subtitle.features` of them. When they do not fit in
+ * `subtitle.maxLength`, the first one and "and more". Null without features.
+ */
+export function autoSubtitle(list: NotesSection[], config: Config): string | null {
+  const features = list.find((s) => s.id === "feature")?.prs ?? []
+  const texts = features.map((pr) => splitTitle(pr.title, config).text.replace(/[.\s]+$/, ""))
+  if (!texts.length) return null
+  const { features: count, maxLength } = config.subtitle
+  const picked = texts.slice(0, Math.max(1, count))
+  const more = texts.length > picked.length
+  const all = picked.join(", ") + (more ? " and more" : "")
+  if (all.length <= maxLength) return all
+  if (texts.length === 1) return cut(texts[0], maxLength)
+  const suffix = " and more"
+  return cut(texts[0], maxLength - suffix.length) + suffix
+}
+
+const RELEASE_TITLE = /^(?:release\s+)?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*(?:[-–—:]\s*(.*))?$/i
+
+/**
+ * The subtitle written into the title of a release pull request: `Release v1.2.0 - Device pairing`
+ * or `v1.2.0 - Device pairing`. Null when the title names no subtitle (`Release v1.2.0`, `Release`).
+ */
+export function subtitleFromPullRequestTitle(title: string): string | null {
+  const m = RELEASE_TITLE.exec(title.trim())
+  const sub = m?.[2]?.trim()
+  return sub ? sub : null
+}
+
+/** The version a release pull request's title names, or null. */
+export function versionFromPullRequestTitle(title: string): string | null {
+  return RELEASE_TITLE.exec(title.trim())?.[1] ?? null
+}
+
+/** The title of a release: `vX.Y.Z - <subtitle>`, or only the version without one. */
+export function releaseTitle(version: string, subtitle: string | null): string {
+  const tag = `v${version.replace(/^v/, "")}`
+  return subtitle ? `${tag} - ${subtitle}` : tag
+}
