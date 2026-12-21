@@ -133,6 +133,8 @@ jobs:
     uses: Skyfay/SkyBot/.github/workflows/pr-check.yml@v1
 ```
 
+**The release runs the repository's own checks first.** Every repository calls its own check workflows (lint, types, tests, build, end-to-end tests) as jobs of its release workflow, and the SkyBot release job `needs` them. So every release is checked again on exactly the commit that is released, and no image is built and no release is published unless the checks pass. The check workflows get `workflow_call` as an extra trigger for this. End-to-end tests then need no run of their own after a push to `main`.
+
 ```yaml
 # .github/workflows/release.yml
 name: Release
@@ -148,13 +150,26 @@ permissions:
   packages: write
   pull-requests: read
 jobs:
+  # The repository's own checks, on the commit that is released (each workflow has `on: workflow_call`).
+  validate:
+    name: Validate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validate.yml
+  e2e:
+    name: E2E
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+
   release:
     name: Release
+    needs: [validate, e2e]
     uses: Skyfay/SkyBot/.github/workflows/release.yml@v1
     with:
       images: '[{"name": "myapp", "health": "/api/health", "port": 3000, "env": {"APP_URL": "http://localhost:3000"}, "random-env": ["SECRET"]}]'
       dockerhub-username: ${{ vars.DOCKERHUB_USERNAME }}
-      dry-run: ${{ inputs.dry-run || false }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
       tag: ${{ inputs.tag }}
     secrets:
       dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
