@@ -52,7 +52,7 @@ How to title a pull request, which label to give it, the sections and lines of i
 
 ### How the notes read
 
-A line ends with its references in brackets, each a link: the issues, the advisories, then always the pull request; the thanks follow when there is someone to thank. `- **self-hosting**: Cap the storage (Issue [#88](…), PR [#118](…)) Thanks @MicLieg`, `- **account**: Check the redirect ([GHSA-…](…), PR [#162](…)) Thanks @a, @b`, `- **packs**: Add flags (PR [#119](…))`. Several issues read `Issues #12, #15`. Every line of a `## Changelog` section gets the same references.
+A line ends with its references, each in brackets and a link: the issues, the advisories, then always the pull request as a bare number; the thanks follow when there is someone to thank. `- **self-hosting**: Cap the storage (Issue [#88](…)) ([#118](…)) Thanks @MicLieg`, `- **account**: Check the redirect ([GHSA-…](…)) ([#162](…)) Thanks @a, @b`, `- **packs**: Add flags ([#119](…))`. Several issues read `(Issues #12, #15)`. Every line of a `## Changelog` section gets the same references.
 
 The credits of an advisory are read when the release is published. A published advisory is readable with the workflow token. A draft is readable only with a token that may read security advisories, such as the release bot's (`bot-app-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one, the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead.
 
