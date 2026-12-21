@@ -15,21 +15,19 @@ import {
   loginFromEmail,
   mergedPullRequests,
   notices,
-  parseReleasePullRequestTitle,
   pullRequestOfMerge,
+  releasePullRequestTitleProblem,
+  releasePullRequestVersion,
   releaseTitle,
   releaseIntro,
   renderBody,
-  tagMessage,
   renderInitialBody,
   reportedBy,
   sectionOf,
   sections,
   splitTitle,
-  subtitleFromPullRequestTitle,
   thanksOf,
   titleProblem,
-  versionFromPullRequestTitle,
   withoutComments,
 } from "../src/notes.ts"
 import { RELEASE_PULL_HINT } from "../src/bot.ts"
@@ -287,15 +285,14 @@ describe("release body", () => {
     expect(dockerSection("1.0.0", null)).toBeNull()
   })
 
-  it("starts with the subtitle as a heading", () => {
+  it("starts with the intro, never with a heading of its own", () => {
     const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
-    const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "Flags and more")
-    expect(body).toBe(["## Flags and more", "", "> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
-    const withIntro = renderBody(list, [], "1.2.0", { ...config, docker: null }, "Flags and more", "A big one.\n\nRead this first.")
-    expect(withIntro).toBe(["## Flags and more", "", "A big one.", "", "Read this first.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
-    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello", "Welcome.")).toBe("## Hello\n\nWelcome.\n\nFirst version.\n")
+    const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null })
+    expect(body).toBe(["> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    const withIntro = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "A big one.\n\nRead this first.")
+    expect(withIntro).toBe(["A big one.", "", "Read this first.", "", "> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Welcome.")).toBe("Welcome.\n\nFirst version.\n")
     expect(renderBody([], [], "1.0.1", { ...config, docker: null }, null)).toBe("Maintenance release without user-facing changes.\n")
-    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello")).toBe("## Hello\n\nFirst version.\n")
   })
 
   it("takes the intro from the release pull request without comments", () => {
@@ -315,35 +312,24 @@ describe("release body", () => {
   })
 })
 
-describe("tag message", () => {
-  it("is the tag with the subtitle", () => {
-    expect(tagMessage("1.1.0", "New topics, US and Austrian states, constellations")).toBe("v1.1.0 - New topics, US and Austrian states, constellations")
-    expect(tagMessage("1.1.1", null)).toBe("v1.1.1")
-    expect(tagMessage("5.0.0-beta.1", null)).toBe("v5.0.0-beta.1 - Beta of v5.0.0")
-    expect(tagMessage("5.0.0-beta.2", "Pairing")).toBe("v5.0.0-beta.2 - Pairing")
-  })
-})
-
 describe("release title", () => {
   it("is the version alone", () => {
     expect(releaseTitle("1.2.0")).toBe("v1.2.0")
     expect(releaseTitle("v1.2.0")).toBe("v1.2.0")
   })
 
-  it("reads the subtitle from the title of the release pull request, the version is optional", () => {
-    expect(parseReleasePullRequestTitle("Release - Device pairing, instant branding")).toEqual({ version: null, subtitle: "Device pairing, instant branding" })
-    expect(parseReleasePullRequestTitle("Release: Device pairing")).toEqual({ version: null, subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("Release Device pairing")).toEqual({ version: null, subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("release – Sterne")).toEqual({ version: null, subtitle: "Sterne" })
-    expect(parseReleasePullRequestTitle("Release v1.2.0 - Device pairing")).toEqual({ version: "1.2.0", subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("v1.2.0 – Device pairing")).toEqual({ version: "1.2.0", subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("Release 1.2.0-beta.1: Try it")).toEqual({ version: "1.2.0-beta.1", subtitle: "Try it" })
-    expect(parseReleasePullRequestTitle("Release v1.2.0")).toEqual({ version: "1.2.0", subtitle: null })
-    expect(parseReleasePullRequestTitle("Release")).toEqual({ version: null, subtitle: null })
-    expect(parseReleasePullRequestTitle("Dev")).toEqual({ version: null, subtitle: null })
-    expect(parseReleasePullRequestTitle("Releases are fun")).toEqual({ version: null, subtitle: null })
-    expect(subtitleFromPullRequestTitle("Release - X")).toBe("X")
-    expect(versionFromPullRequestTitle("Merge dev")).toBeNull()
+  it("is the title of the release pull request, with an optional version and no subtitle", () => {
+    expect(releasePullRequestVersion("Release")).toBeNull()
+    expect(releasePullRequestVersion(" release ")).toBeNull()
+    expect(releasePullRequestVersion("Release v1.2.0")).toBe("1.2.0")
+    expect(releasePullRequestVersion("Release 1.2.0-beta.1")).toBe("1.2.0-beta.1")
+    expect(releasePullRequestVersion("Release - Device pairing")).toBeUndefined()
+    expect(releasePullRequestVersion("Release v1.2.0 - Device pairing")).toBeUndefined()
+    expect(releasePullRequestVersion("Dev")).toBeUndefined()
+    expect(releasePullRequestTitleProblem("Release", "1.2.0")).toBeNull()
+    expect(releasePullRequestTitleProblem("Release v1.2.0", "1.2.0")).toBeNull()
+    expect(releasePullRequestTitleProblem("Release v1.3.0", "1.2.0")).toContain("names 1.3.0")
+    expect(releasePullRequestTitleProblem("Release - Pairing", "1.2.0")).toContain("a release has no subtitle")
   })
 
 })

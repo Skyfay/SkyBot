@@ -343,11 +343,6 @@ export function dockerSection(version: string, docker: Config["docker"]): string
   ].join("\n")
 }
 
-/** The subtitle as the heading on top of the release body, when there is one. */
-export function subtitleHeading(subtitle: string | null): string[] {
-  return subtitle ? [`## ${subtitle}`, ""] : []
-}
-
 /**
  * The free text on top of a release: the description of the release pull request without HTML
  * comments (the bot's hint is one). Null when nothing is left.
@@ -358,11 +353,11 @@ export function releaseIntro(body: string | null): string | null {
 }
 
 /**
- * The body of a release: the subtitle, the intro the owner wrote, the notices, then "What's
- * Changed" with the sections and the Docker section.
+ * The body of a release: the intro the owner wrote (if any), the notices, then "What's Changed"
+ * with the sections and the Docker section.
  */
-export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, subtitle: string | null = null, intro: string | null = null): string {
-  const out: string[] = [...subtitleHeading(subtitle)]
+export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, intro: string | null = null): string {
+  const out: string[] = []
   if (intro) out.push(intro, "")
   for (const n of notesOnTop) out.push(n, "")
   if (list.length) out.push("## What's Changed", "")
@@ -373,53 +368,32 @@ export function renderBody(list: NotesSection[], notesOnTop: string[], version: 
   return out.join("\n").trimEnd() + "\n"
 }
 
-/** The body of the first release: the subtitle, a hand-written overview and the Docker section. */
-export function renderInitialBody(overview: string, version: string, config: Config, subtitle: string | null = null, intro: string | null = null): string {
+/** The body of the first release: the intro, a hand-written overview and the Docker section. */
+export function renderInitialBody(overview: string, version: string, config: Config, intro: string | null = null): string {
   const docker = dockerSection(version, config.docker)
-  return `${subtitle ? `## ${subtitle}\n\n` : ""}${intro ? `${intro}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
+  return `${intro ? `${intro}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
 }
+
+const RELEASE_PULL_TITLE_FORM = /^release(?:\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?))?$/i
 
 /**
- * What the title of a release pull request names: `Release - Device pairing`, `Release: Device
- * pairing`, `Release Device pairing` or with a version, `Release v1.2.0 - Device pairing`,
- * `v1.2.0 - Device pairing`. The version is optional (the version file decides it); a title that
- * does not start with `Release` or a version (`Dev`), and plain `Release`, name nothing: the
- * release then has no subtitle.
+ * The version the title of a release pull request names: `Release` names none, `Release v1.2.0`
+ * (or `Release 1.2.0`) names one. Undefined for any other title: a release has no subtitle.
  */
-export function parseReleasePullRequestTitle(title: string): { version: string | null; subtitle: string | null } {
-  const t = title.trim()
-  const release = /^release\b[\s:\u2013\u2014-]*(.*)$/i.exec(t)
-  if (!release && !/^v?\d+\.\d+\.\d+/.test(t)) return { version: null, subtitle: null }
-  const rest = release ? release[1] : t
-  const versioned = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+(?:-[0-9A-Za-z.]+)*)?)(?![\w.])[\s:\u2013\u2014-]*(.*)$/.exec(rest)
-  if (versioned) return { version: versioned[1], subtitle: versioned[2].trim() || null }
-  return { version: null, subtitle: rest.trim() || null }
+export function releasePullRequestVersion(title: string): string | null | undefined {
+  const m = RELEASE_PULL_TITLE_FORM.exec(title.trim())
+  return m ? (m[1] ?? null) : undefined
 }
 
-/** The subtitle a release pull request's title names, or null. */
-export function subtitleFromPullRequestTitle(title: string): string | null {
-  return parseReleasePullRequestTitle(title).subtitle
+/** The message of the release pull request's title check, or null when the title is `Release` or `Release v<version>`. */
+export function releasePullRequestTitleProblem(title: string, version: string): string | null {
+  const named = releasePullRequestVersion(title)
+  if (named === undefined) return `Title the release pull request \`Release\` (or \`Release v${version}\`): a release has no subtitle. Text for the top of the release notes goes in the description.`
+  if (named && named !== version) return `The title names ${named}, but the version is ${version}. Write \`Release\` or \`Release v${version}\`.`
+  return null
 }
 
-/** The version a release pull request's title names, or null. */
-export function versionFromPullRequestTitle(title: string): string | null {
-  return parseReleasePullRequestTitle(title).version
-}
-
-/**
- * The message of the annotated release tag: `vX.Y.Z - <subtitle>`. A prerelease without a subtitle
- * says what it is a prerelease of (`v1.2.0-beta.1 - Beta of v1.2.0`), a release without one is the
- * tag alone.
- */
-export function tagMessage(version: string, subtitle: string | null): string {
-  const tag = releaseTitle(version)
-  if (subtitle) return `${tag} - ${subtitle}`
-  const pre = /^v?(\d+\.\d+\.\d+)-([A-Za-z]+)/.exec(version)
-  if (pre) return `${tag} - ${pre[2][0].toUpperCase()}${pre[2].slice(1)} of v${pre[1]}`
-  return tag
-}
-
-/** The title of a release: always the tag `vX.Y.Z`. The subtitle is the heading on top of the body. */
+/** The title of a release, and the message of its annotated tag: always `vX.Y.Z`. */
 export function releaseTitle(version: string): string {
   return `v${version.replace(/^v/, "")}`
 }

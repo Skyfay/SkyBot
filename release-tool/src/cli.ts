@@ -50,12 +50,11 @@ import {
   releaseIntro,
   releaseTitle,
   renderBody,
-  tagMessage,
   renderInitialBody,
   sections,
-  subtitleFromPullRequestTitle,
   titleProblem,
-  versionFromPullRequestTitle,
+  releasePullRequestTitleProblem,
+  releasePullRequestVersion,
   type PullRequest,
 } from "./notes.ts"
 import {
@@ -212,17 +211,16 @@ function currentVersion(): string {
   return readVersion(fs.readFileSync(path.join(root, pathOf(file)), "utf8"), file)
 }
 
-/** `subtitle` is the one the title of the release pull request names, or null. */
-type Notes = { version: string; title: string; body: string; subtitle: string | null; prs: PullRequest[]; since: string | null }
+type Notes = { version: string; title: string; body: string; prs: PullRequest[]; since: string | null }
 
 /**
  * The notes of `version` from the pull requests merged after `since` up to `head`. Without `since`
  * (no earlier release) the overview in `initialRelease`, or every merged pull request without one.
  */
-function notesFor(repo: string, version: string, since: string | null, head: string, subtitle: string | null, intro: string | null = null): Notes {
+function notesFor(repo: string, version: string, since: string | null, head: string, intro: string | null = null): Notes {
   if (!since && config.initialRelease) {
     const overview = fs.readFileSync(path.join(root, config.initialRelease), "utf8")
-    return { version, title: releaseTitle(version), subtitle, body: renderInitialBody(overview, version, config, subtitle, intro), prs: [], since }
+    return { version, title: releaseTitle(version), body: renderInitialBody(overview, version, config, intro), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
@@ -233,8 +231,7 @@ function notesFor(repo: string, version: string, since: string | null, head: str
   return {
     version,
     title: releaseTitle(version),
-    subtitle,
-    body: renderBody(list, notices(prs, config), version, config, subtitle, intro),
+    body: renderBody(list, notices(prs, config), version, config, intro),
     prs,
     since,
   }
@@ -280,7 +277,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
-  summary(`Title: ${notes.title}. Release pull request title: \`Release\`, or \`Release - <subtitle>\` for a heading on top of the notes (no version needed).`)
+  summary(`Title: ${notes.title}. Release pull request title: \`Release\`; text in its description goes on top of the notes.`)
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -319,29 +316,26 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   const last = highestTag(all.filter((t) => t !== `v${version}`))
   if (head === "HEAD" && last && compareVersions(version, last) <= 0) fail(`${version} is not above the last tag ${last}. Run the prepare command on ${config.devBranch} first.`)
 
-  // The title of the release pull request this commit merged may name the subtitle.
+  // The description of the release pull request this commit merged is the intro.
   const subject = run("git", ["log", "-1", "--format=%s", head])
   const prNumber = pullRequestOfMerge(subject)
-  let subtitle: string | null = null
   let intro: string | null = null
   if (prNumber) {
     const { title, body } = gh<ApiPull>([`repos/${repo}/pulls/${prNumber}`])
     intro = releaseIntro(body)
     if (intro) summary(`Intro from the description of #${prNumber}.`)
-    const named = versionFromPullRequestTitle(title)
+    const named = releasePullRequestVersion(title)
     if (named && named !== version) console.log(`::warning::The release pull request #${prNumber} names ${named}, the version file ${version}; the version file wins.`)
-    subtitle = subtitleFromPullRequestTitle(title)
-    if (subtitle) summary(`Subtitle from the title of #${prNumber}: ${subtitle}`)
   }
 
-  const notes = notesFor(repo, version, previousTag(all, version), head, subtitle, intro)
+  const notes = notesFor(repo, version, previousTag(all, version), head, intro)
   const docker = dockerTags(version)
   const tag = `v${version}`
   const dir = path.resolve(root, out)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, "notes.md"), notes.body)
   fs.writeFileSync(path.join(dir, "title.txt"), `${notes.title}\n`)
-  fs.writeFileSync(path.join(dir, "tag-message.txt"), `${tagMessage(version, notes.subtitle)}\n`)
+  fs.writeFileSync(path.join(dir, "tag-message.txt"), `${notes.title}\n`)
   fs.writeFileSync(path.join(dir, "docker-tags.txt"), `${docker.join("\n")}\n`)
   summary(`# ${notes.title}\n\n${notes.body}`)
   output({
@@ -367,18 +361,16 @@ function checkPr(): void {
   console.log("Changelog label and title are fine.")
 }
 
-/** A release pull request needs a version above the last tag; its title may name the subtitle. */
+/** A release pull request needs a version above the last tag and the title `Release` (or `Release vX.Y.Z`). */
 function checkReleasePr(title: string, body: string | null): void {
   const all = tags()
   const version = currentVersion()
   const last = highestTag(all)
   if (last && compareVersions(version, last) <= 0) fail(`${pathOf(config.versionFiles[0])} still says ${version}, the last tag is ${last}. Run the prepare command on ${config.devBranch} first.`)
   if (isPrerelease(version) && !config.prerelease) fail(`${version} is a prerelease, but prereleases are off for this repository.`)
-  const named = versionFromPullRequestTitle(title)
-  if (named && named !== version) fail(`The title names ${named}, but the version is ${version}. Leave the version out (\`Release - <subtitle>\`) or write ${version}.`)
-  const subtitle = subtitleFromPullRequestTitle(title)
-  summary(`Release pull request for v${version}.`)
-  summary(subtitle ? `Release ${releaseTitle(version)} with the subtitle: ${subtitle}` : `Release ${releaseTitle(version)} without a subtitle; write \`Release - <subtitle>\` for one.`)
+  const problem = releasePullRequestTitleProblem(title, version)
+  if (problem) fail(problem)
+  summary(`Release pull request for ${releaseTitle(version)}.`)
   summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes." : "No intro: text in the description of this pull request would go on top of the release notes.")
 }
 

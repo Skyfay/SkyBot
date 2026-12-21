@@ -10,8 +10,7 @@
 #      and left alone once someone else commits to its branch.
 #   2. opens the release pull request dev → main, titled `Release`, once a version on
 #      dev waits for its release (the preparation pull request was merged). Text written in its
-#      description appears at the top of the release notes; renaming it to `Release - <subtitle>`
-#      gives the release a subtitle.
+#      description appears at the top of the release notes.
 #
 # Merging the release pull request publishes the release (release.yml). See README.md.
 #

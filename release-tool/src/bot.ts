@@ -61,9 +61,9 @@ export function plan(devVersion: string, tags: string[], next: string | null): P
 }
 
 /** The description the bot gives the pull request dev → main: only a hint, which the release leaves out. */
-export const RELEASE_PULL_HINT = "<!-- Optional: text written here (Markdown, English) appears at the top of the release notes. Optional too: rename this pull request to `Release - <subtitle>` for a heading on top of the notes and the tag message `vX.Y.Z - <subtitle>`; plain `Release` has none. -->\n"
+export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text written here (Markdown, English) appears at the top of the release notes. Keep the title `Release`. -->\n"
 
-/** The title the bot gives the pull request dev → main: a subtitle is only ever written by the owner. */
+/** The title of the pull request dev → main: a release has no subtitle. */
 export const RELEASE_PULL_TITLE = "Release"
 
 /** Mentions in a preview would notify people on every update; code spans do not. */
@@ -84,7 +84,7 @@ export function prepareBody(version: string, title: string, notes: string, confi
     "",
     `- **Merging it** opens the release pull request \`${config.devBranch}\` → \`${config.releaseBranch}\`; merging that one publishes the release.`,
     `- **Another version:** add \`${p}major\`, \`${p}minor\` or \`${p}patch\` to this pull request${config.prerelease ? `, or \`${p}beta\` for a prerelease` : ""}.`,
-    "- **A subtitle** (optional): rename the release pull request into main to `Release - <subtitle>`. Its description (optional) goes on top of the notes.",
+    "- **The release** is named `vX.Y.Z`. Text written in the description of the release pull request into main (optional) goes on top of its notes.",
     "",
     `# Preview of ${title}`,
     "",
