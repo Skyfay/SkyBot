@@ -17,4 +17,4 @@ export function pr(number: number, title: string, labels: string[], extra: Parti
   return { number, title, body: null, labels: prefixed, author: "Skyfay", contributors: [], issues: [], headRef: `skyfay/b${number}`, baseRef: "dev", ...extra }
 }
 
-export const link = (n: number) => `(PR [#${n}](https://github.com/Skyfay/SkyLearn/pull/${n}))`
+export const link = (n: number) => `([#${n}](https://github.com/Skyfay/SkyLearn/pull/${n}))`
