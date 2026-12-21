@@ -71,7 +71,7 @@ on:
         description: The private key of the release bot's GitHub App (with bot-app-id).
         required: false
       advisory-token:
-        description: A token that may read the repository's security advisories, so the credits of draft advisories are thanked (the workflow token cannot read drafts).
+        description: A token that may read the repository's security advisories, so the credits of draft advisories are thanked (the workflow token cannot read drafts). Not needed with bot-app-id.
         required: false
     outputs:
       release:
@@ -121,10 +121,17 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      # The release bot's token reads the credits of draft security advisories.
+      - id: app
+        if: inputs.bot-app-id != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ inputs.bot-app-id }}
+          private-key: ${{ secrets.bot-private-key }}
       - id: info
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_ADVISORY_TOKEN: ${{ secrets.advisory-token }}
+          GH_ADVISORY_TOKEN: ${{ secrets.advisory-token || steps.app.outputs.token }}
           DRY_RUN: ${{ inputs.dry-run }}
           TAG: ${{ inputs.tag }}
         run: |
