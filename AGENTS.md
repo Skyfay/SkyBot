@@ -65,7 +65,7 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 - These lines may stand anywhere in the description. They never end up in the text of a section.
 - Authors, commit authors and `Co-authored-by` co-authors are thanked automatically, except the owner, the maintainers and bots.
 
-A line in the notes then reads, for example, `- **learning**: Daily goals (Issue #140, PR #163) Thanks @someone`.
+A line in the notes then reads, for example, `- **learning**: Daily goals (Issue #140) (#163) Thanks @someone`, or without an issue `- **packs**: Add flags (#164)`.
 
 ### Dependency updates
 
