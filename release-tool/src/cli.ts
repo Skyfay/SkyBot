@@ -5,6 +5,9 @@
 //   node release-tool/src/cli.ts release-info [--dry-run] [--tag vX.Y.Z] [--out dir]
 //   node release-tool/src/cli.ts check-pr
 //   node release-tool/src/cli.ts labels
+//   node release-tool/src/cli.ts release-pr [--dry-run]
+//   node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]
+//   node release-tool/src/cli.ts bot-check [--dry-run]
 //
 // prepare runs locally with a logged-in GitHub CLI, the rest in GitHub Actions (the reusable
 // workflows of this repository). See README.md.
@@ -12,6 +15,23 @@
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
+import crypto from "node:crypto"
+import {
+  isPending,
+  manualComment,
+  MANUAL_MARKER,
+  missingPermissions,
+  nextReleaseVersion,
+  OPTIONAL_PERMISSIONS,
+  overrideOf,
+  plan,
+  prepareBody,
+  PREPARE_MARKER,
+  releasedComment,
+  RELEASED_MARKER,
+  releasePullRequestTitle,
+  type Override,
+} from "./bot.ts"
 import { labelOf, loadConfig, type Config } from "./config.ts"
 import {
   advisoryIds,
@@ -177,7 +197,7 @@ function currentVersion(): string {
   return readVersion(fs.readFileSync(path.join(root, pathOf(file)), "utf8"), file)
 }
 
-type Notes = { version: string; title: string; body: string; autoTitle: string; prs: PullRequest[]; since: string | null }
+type Notes = { version: string; title: string; body: string; autoTitle: string; subtitle: string | null; prs: PullRequest[]; since: string | null }
 
 /**
  * The notes of `version` from the pull requests merged after `since` up to `head`. Without `since`
@@ -187,7 +207,7 @@ function notesFor(repo: string, version: string, since: string | null, head: str
   if (!since && config.initialRelease) {
     const overview = fs.readFileSync(path.join(root, config.initialRelease), "utf8")
     const title = releaseTitle(version, subtitle)
-    return { version, title, autoTitle: releaseTitle(version, null), body: renderInitialBody(overview, version, config), prs: [], since }
+    return { version, title, autoTitle: releaseTitle(version, null), subtitle: null, body: renderInitialBody(overview, version, config), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
@@ -200,6 +220,7 @@ function notesFor(repo: string, version: string, since: string | null, head: str
     version,
     title: releaseTitle(version, subtitle ?? auto),
     autoTitle: releaseTitle(version, auto),
+    subtitle: auto,
     body: renderBody(list, notices(prs, config), version, config),
     prs,
     since,
@@ -345,12 +366,227 @@ function checkReleasePr(title: string): void {
   summary(subtitle ? `Title of the release: ${releaseTitle(version, subtitle)}` : `Title of the release: the automatic one (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
 }
 
+// ── Release bot ─────────────────────────────────────────────
+// Runs in GitHub Actions with the token of the release bot (a GitHub App) as GH_TOKEN: pull requests
+// and pushes made with the workflow token would start no checks.
+
+type OpenPull = { number: number; title: string; body: string | null; html_url: string; labels: { name: string }[] }
+
+function openPulls(repo: string, head: string, base: string): OpenPull[] {
+  const owner = repo.split("/")[0]
+  return gh<OpenPull[]>([`repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}&base=${encodeURIComponent(base)}&per_page=10`])
+}
+
+function hasComment(repo: string, issue: number, marker: string): boolean {
+  const comments = gh<{ body: string | null }[][]>(["--paginate", "--slurp", `repos/${repo}/issues/${issue}/comments?per_page=100`]).flat()
+  return comments.some((c) => (c.body ?? "").includes(marker))
+}
+
+function comment(repo: string, issue: number, body: string): void {
+  gh([`repos/${repo}/issues/${issue}/comments`, "-X", "POST"], { body })
+}
+
+/** The git identity of the bot, from its slug (BOT_SLUG): commits then show the app as author. */
+function botIdentity(): { name: string; email: string } {
+  const slug = process.env.BOT_SLUG
+  if (!slug) fail("BOT_SLUG is not set: the slug of the GitHub App (the app-slug output of actions/create-github-app-token).")
+  const login = `${slug}[bot]`
+  const id = gh<{ id: number }>([`users/${encodeURIComponent(login)}`]).id
+  return { name: login, email: `${id}+${login}@users.noreply.github.com` }
+}
+
+function remoteSha(branch: string): string | null {
+  const line = run("git", ["ls-remote", "--heads", "origin", `refs/heads/${branch}`])
+  return line ? line.split(/\s+/)[0] : null
+}
+
+/**
+ * After every push to dev (and when a `release: …` label changes): keeps the release preparation
+ * pull request (`releasePrepareBranch` → dev) at the version of the next release, closes it when
+ * nothing waits for a release, and opens the release pull request dev → main once a version on dev
+ * waits for its release. With `--dry-run` it only says what it would do.
+ */
+function releasePr(dryRun: boolean): void {
+  const repo = repository()
+  const owner = repo.split("/")[0]
+  const dev = config.devBranch
+  const branch = config.releasePrepareBranch
+  run("git", ["fetch", "--quiet", "--force", "--tags", "origin", `+refs/heads/${dev}:refs/remotes/origin/${dev}`])
+  const branchSha = remoteSha(branch)
+  if (branchSha) run("git", ["fetch", "--quiet", "--force", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  run("git", ["checkout", "--quiet", "--detach", `origin/${dev}`])
+  const devSha = run("git", ["rev-parse", "HEAD"])
+
+  const all = tags()
+  const devVersion = currentVersion()
+  const preparePull = openPulls(repo, branch, dev)[0] ?? null
+  const override: Override = preparePull ? overrideOf(preparePull.labels.map((l) => l.name), config) : { bump: null, beta: false }
+  if (override.beta && !config.prerelease) summary(`⚠️ \`${config.releaseLabelPrefix}beta\` is ignored: prereleases are off (\`prerelease\` in .github/release.json).`)
+  const stable = highestTag(all, true)
+  const bump = stable ? bumpOf(sections(pullRequestsIn(repo, `${stable}..HEAD`), config, repo, owner)) : null
+  const next = nextReleaseVersion(all, devVersion, bump, override, config)
+  const todo = plan(devVersion, all, next)
+  summary(`${dev} is at ${devVersion}${isPending(devVersion, all) ? " (not released yet)" : ""}, last tag ${highestTag(all) ?? "none"}, next release ${next ?? "none"}${override.bump || override.beta ? ` (labels: ${[override.bump, override.beta ? "beta" : null].filter(Boolean).join(", ")})` : ""}.`)
+
+  if (todo.releasePr) openReleasePull(repo, devVersion, all, dryRun)
+
+  // Commits of someone else on the branch: leave it alone.
+  const identity = dryRun && !process.env.BOT_SLUG ? null : botIdentity()
+  const foreign = branchSha
+    ? run("git", ["log", "--no-merges", "--format=%ae", `origin/${dev}..origin/${branch}`])
+        .split("\n")
+        .filter((e) => e && e !== identity?.email)
+    : []
+  const manual = identity !== null && foreign.length > 0
+
+  if (!todo.prepare) {
+    if (!preparePull && !branchSha) return summary("No release preparation pull request needed.")
+    if (manual) return summary(`The release preparation branch has commits of others; it stays as it is.`)
+    summary(`Closing the release preparation pull request${preparePull ? ` #${preparePull.number}` : ""}: ${next ? `${dev} is at ${devVersion} already` : "nothing to release"}.`)
+    if (dryRun) return
+    if (preparePull) {
+      comment(repo, preparePull.number, next ? `Not needed any more: \`${dev}\` is at ${devVersion} already.` : "Nothing to release: no pull request since the last release asks for one.")
+      gh([`repos/${repo}/pulls/${preparePull.number}`, "-X", "PATCH"], { state: "closed" })
+    }
+    if (branchSha) run("git", ["push", "--quiet", `--force-with-lease=refs/heads/${branch}:${branchSha}`, "origin", `:refs/heads/${branch}`])
+    return
+  }
+
+  const version = todo.prepare
+  if (manual) {
+    summary(`The release preparation branch has commits of others (${[...new Set(foreign)].join(", ")}); the next release would be ${version}.`)
+    if (!dryRun && preparePull && !hasComment(repo, preparePull.number, `${MANUAL_MARKER} ${version} -->`)) comment(repo, preparePull.number, manualComment(version, config))
+    return
+  }
+
+  const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
+  const title = config.scopes.length || config.internalScopes.some((s) => s.id === "release") ? `release: Prepare v${version}` : `Prepare v${version}`
+  const body = prepareBody(version, notes.autoTitle, notes.body, config)
+
+  // The branch is one commit of the bot on top of dev; rebuilt when dev moved or the version changed.
+  const current = branchSha && run("git", ["rev-list", "--count", `origin/${dev}..origin/${branch}`]) === "1" && run("git", ["rev-parse", `origin/${branch}^`]) === devSha
+    ? readVersion(run("git", ["show", `origin/${branch}:${pathOf(config.versionFiles[0])}`]), config.versionFiles[0])
+    : null
+  if (current === version) summary(`${branch} sets ${version} on the latest ${dev} already.`)
+  else {
+    summary(`${dryRun ? "Would set" : "Setting"} ${version} on ${branch} (on ${dev} ${devSha.slice(0, 7)}).`)
+    if (!dryRun && identity) {
+      for (const file of config.versionFiles) {
+        const full = path.join(root, pathOf(file))
+        fs.writeFileSync(full, writeVersion(fs.readFileSync(full, "utf8"), file, version))
+      }
+      run("git", ["add", "--", ...config.versionFiles.map(pathOf)])
+      execFileSync("git", ["commit", "--quiet", "-m", `Set the version to ${version}`], {
+        cwd: root,
+        stdio: "inherit",
+        env: { ...process.env, GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email, GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email },
+      })
+      run("git", ["push", "--quiet", `--force-with-lease=refs/heads/${branch}:${branchSha ?? ""}`, "origin", `HEAD:refs/heads/${branch}`])
+    }
+  }
+
+  if (dryRun) return summary(`${preparePull ? `Would update #${preparePull.number}` : "Would open"}: ${title}\n\n${body}`)
+  if (preparePull) {
+    if (preparePull.title !== title || (preparePull.body ?? "").trim() !== body.trim()) gh([`repos/${repo}/pulls/${preparePull.number}`, "-X", "PATCH"], { title, body })
+    summary(`Updated ${preparePull.html_url}`)
+  } else {
+    const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body, head: branch, base: dev })
+    gh([`repos/${repo}/issues/${created.number}/labels`, "-X", "POST"], { labels: [labelOf(config, config.hidden[0]?.id ?? "internal")] })
+    summary(`Opened ${created.html_url}`)
+  }
+}
+
+/** Opens the release pull request dev → main for the version on dev, unless one is open. */
+function openReleasePull(repo: string, version: string, all: string[], dryRun: boolean): void {
+  const open = openPulls(repo, config.devBranch, config.releaseBranch)[0]
+  if (open) return summary(`The release pull request is open: ${open.html_url}`)
+  const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
+  const title = releasePullRequestTitle(notes.subtitle)
+  if (dryRun) return summary(`Would open the release pull request ${config.devBranch} → ${config.releaseBranch} for ${version}: ${title}`)
+  const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: "", head: config.devBranch, base: config.releaseBranch })
+  summary(`Opened the release pull request ${created.html_url}: ${title}`)
+}
+
+/**
+ * After a release: comments "Released in vX.Y.Z" on every pull request merged since the tag before
+ * it (not the release pull requests and not those of bots) and on the issues they close. A comment
+ * that is there already is not written again, so a re-run is safe.
+ */
+function commentRelease(tag: string, dryRun: boolean): void {
+  const repo = repository()
+  // The tag was created by publishing, after the checkout.
+  if (!tags().includes(tag)) run("git", ["fetch", "--quiet", "--force", "--tags", "origin"])
+  const all = tags()
+  if (!all.includes(tag)) fail(`There is no tag ${tag}.`)
+  const since = previousTag(all, tag.replace(/^v/, ""))
+  const numbers = mergedPullRequests(run("git", ["log", "--merges", "--format=%s", since ? `${since}..${tag}` : tag]).split("\n"))
+  const url = `https://github.com/${repo}/releases/tag/${tag}`
+  const targets = new Set<number>()
+  for (const n of numbers) {
+    const pr = gh<ApiPull>([`repos/${repo}/pulls/${n}`])
+    if (pr.head.ref === config.releasePrepareBranch || pr.head.ref === config.devBranch || pr.base.ref === config.releaseBranch) continue
+    if (isBot(authorOf(pr.user))) continue
+    targets.add(n)
+    for (const issue of closingIssues(repo, n)) targets.add(issue.number)
+  }
+  const marker = `${RELEASED_MARKER} ${tag} -->`
+  let written = 0
+  for (const n of targets) {
+    if (hasComment(repo, n, marker)) continue
+    if (!dryRun) comment(repo, n, releasedComment(tag, url))
+    written++
+  }
+  summary(`${dryRun ? "Would comment" : "Commented"} "Released in ${tag}" on ${written} of ${targets.size} pull requests and issues${since ? ` since ${since}` : ""}.`)
+}
+
+/**
+ * Checks that the GitHub App (APP_ID, PRIVATE_KEY) is installed on this repository with the
+ * permissions the release bot needs.
+ */
+async function botCheck(dryRun: boolean): Promise<void> {
+  const repo = repository()
+  const appId = process.env.APP_ID
+  const key = process.env.PRIVATE_KEY
+  if (!appId || !key) fail("APP_ID and PRIVATE_KEY must be set (the variable RELEASE_BOT_APP_ID and the secret RELEASE_BOT_PRIVATE_KEY).")
+  const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url")
+  const now = Math.floor(Date.now() / 1000)
+  const unsigned = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }))}`
+  let jwt: string
+  try {
+    jwt = `${unsigned}.${b64(crypto.sign("RSA-SHA256", Buffer.from(unsigned), key))}`
+  } catch {
+    fail("The private key cannot be read: paste the whole .pem file of the app (from -----BEGIN to -----END) into the secret.")
+  }
+  const res = await fetch(`https://api.github.com/repos/${repo}/installation`, {
+    headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "skybot-release-tool" },
+  })
+  if (res.status === 401) fail("GitHub refuses the app's credentials: check that the app id and the private key belong to the same app.")
+  if (res.status === 404) fail(`The app is not installed on ${repo}: install it in the app's settings (Install App) for this repository.`)
+  if (!res.ok) fail(`GitHub answered ${res.status} for the app's installation.`)
+  const installation = (await res.json()) as { app_slug: string; permissions: Record<string, string>; repository_selection: string }
+  const missing = missingPermissions(installation.permissions)
+  const optional = missingPermissions(installation.permissions, OPTIONAL_PERMISSIONS)
+  summary(`App ${installation.app_slug} is installed on ${repo} (${installation.repository_selection} repositories) with ${Object.entries(installation.permissions).map(([k, v]) => `${k}: ${v}`).join(", ")}.`)
+  const fix = "Change them in the app's settings (Permissions & events), then accept the new permissions in the installation."
+  if (optional.length) console.log(`::warning::The app ${installation.app_slug} lacks ${optional.join(", ")}: the credits of draft security advisories cannot be read. ${fix}`)
+  if (missing.length) {
+    // A dry run goes on, to show what the bot would do.
+    console.log(`::${dryRun ? "warning" : "error"}::The app ${installation.app_slug} lacks permissions: ${missing.join(", ")}. ${fix}`)
+    if (!dryRun) process.exit(1)
+  }
+}
+
 /** Creates or updates the changelog labels of the config in the repository. */
 function labels(): void {
   const repo = repository()
   for (const l of [...config.categories, ...config.hidden]) {
     run("gh", ["label", "create", labelOf(config, l.id), "--repo", repo, "--color", l.color, "--description", l.description, "--force"])
     console.log(`label ${labelOf(config, l.id)}`)
+  }
+  for (const l of config.releaseLabels) {
+    const name = `${config.releaseLabelPrefix}${l.id}`
+    run("gh", ["label", "create", name, "--repo", repo, "--color", l.color, "--description", l.description, "--force"])
+    console.log(`label ${name}`)
   }
 }
 
@@ -365,7 +601,10 @@ if (command === "prepare") prepare(positional[0] ?? "auto", process.argv.include
 else if (command === "release-info") releaseInfo(process.argv.includes("--dry-run"), option("--tag"), option("--out") ?? ".release")
 else if (command === "check-pr") checkPr()
 else if (command === "labels") labels()
+else if (command === "release-pr") releasePr(process.argv.includes("--dry-run"))
+else if (command === "comment-release") commentRelease(option("--tag") ?? fail("comment-release needs --tag vX.Y.Z"), process.argv.includes("--dry-run"))
+else if (command === "bot-check") await botCheck(process.argv.includes("--dry-run"))
 else {
-  console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels")
+  console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels | release-pr [--dry-run] | comment-release --tag vX.Y.Z [--dry-run] | bot-check")
   process.exit(2)
 }

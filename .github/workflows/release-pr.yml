@@ -1,0 +1,105 @@
+# Reusable: the release bot. Call it on every push to dev and when a `release: …` label changes on
+# the release preparation pull request. With the token of a GitHub App (pull requests and pushes of
+# the workflow token would start no checks) it:
+#
+#   1. keeps the release preparation pull request (skyfay/release-next → dev) at the version of
+#      the next release: the step the changelog labels of the pull requests merged since the last
+#      tag ask for, or the one a `release: major|minor|patch` label on it names (`release: beta`
+#      for a prerelease). It sets the version in every version file, its description previews the
+#      notes, and it carries `changelog: internal`. It is closed when nothing waits for a release,
+#      and left alone once someone else commits to its branch.
+#   2. opens the release pull request dev → main, titled `Release - <subtitle>`, once a version on
+#      dev waits for its release (the preparation pull request was merged).
+#
+# Merging the release pull request publishes the release (release.yml). See README.md.
+#
+#   on:
+#     push:
+#       branches: [dev]
+#     pull_request:
+#       types: [labeled, unlabeled]
+#     workflow_dispatch:
+#   jobs:
+#     release-pr:
+#       name: Release bot
+#       if: github.event_name != 'pull_request' || (github.head_ref == 'skyfay/release-next' && startsWith(github.event.label.name, 'release:'))
+#       uses: Skyfay/SkyBot/.github/workflows/release-pr.yml@v1
+#       with:
+#         app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+#       secrets:
+#         app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+name: Release bot
+
+on:
+  workflow_call:
+    inputs:
+      app-id:
+        description: The id of the GitHub App of the release bot (repository variable RELEASE_BOT_APP_ID).
+        type: string
+        required: true
+      dry-run:
+        description: Check the app and say what the bot would do, but change nothing.
+        type: boolean
+        default: false
+      tool-ref:
+        description: The ref of Skyfay/SkyBot whose tool runs; keep it equal to the ref in `uses:`.
+        type: string
+        default: v1
+    secrets:
+      app-private-key:
+        description: The private key of the GitHub App (secret RELEASE_BOT_PRIVATE_KEY).
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release-pr:
+    name: Release pull requests
+    runs-on: ubuntu-latest
+    # The newest push wins: every run computes everything again from dev.
+    concurrency:
+      group: release-bot-${{ github.repository }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Skyfay/SkyBot
+          ref: ${{ inputs.tool-ref }}
+          path: skybot
+          persist-credentials: false
+      # Outside the workspace, so the repository's checkout below cannot see or commit it.
+      - run: mv skybot "$RUNNER_TEMP/skybot"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the app
+        run: |
+          args=(bot-check)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node "$RUNNER_TEMP/skybot/release-tool/src/cli.ts" "${args[@]}"
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+          APP_ID: ${{ inputs.app-id }}
+          PRIVATE_KEY: ${{ secrets.app-private-key }}
+          GH_TOKEN: ${{ github.token }}
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The bot pushes its branch with the app's token, so its pull request gets checks.
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+      - name: Update the release pull requests
+        run: |
+          args=(release-pr)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node "$RUNNER_TEMP/skybot/release-tool/src/cli.ts" "${args[@]}"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT_SLUG: ${{ steps.app.outputs.app-slug }}
+          DRY_RUN: ${{ inputs.dry-run }}

@@ -3,14 +3,16 @@
 The shared release flow of the Skyfay repositories: one way to label pull requests, write release notes, set versions and publish releases with their Docker images. Every repository calls the reusable workflows of this repository and keeps only a small configuration of its own.
 
 - [`release-tool/`](release-tool): release notes, versions and pull request checks (TypeScript, Node 24, no runtime dependencies).
-- [`.github/workflows/`](.github/workflows): the reusable workflows `pr-check.yml`, `release.yml` and `image-pr-build.yml`.
+- [`.github/workflows/`](.github/workflows): the reusable workflows `pr-check.yml`, `release-pr.yml` (the release bot), `release.yml` and `image-pr-build.yml`.
 
 ## The flow
 
 1. **Every pull request** into `dev` gets exactly one changelog label and a title that can stand in the release notes. The `pr-check` workflow refuses it otherwise.
-2. **Preparing a release** on `dev`: `pnpm release:preview` prints the next version, the title and the notes; `pnpm release:prepare` writes the version into the version files. Commit that to `dev`.
-3. **The release pull request** (`dev` → `main`) is titled `Release - <subtitle>` to choose the release title, or just `Release` for the automatic one. Nobody types the version: it comes from the version files. Its check fails while the version is not above the last tag.
-4. **Merging it** runs `release.yml` on `main`: notes and title from the pull requests merged since the last tag, images built and smoke-tested per platform, pushed and tagged, and only then the GitHub release with its tag. If a step fails, nothing is published; fix the cause and re-run the failed jobs.
+2. **The release bot** keeps a release preparation pull request (`skyfay/release-next` → `dev`) up to date after every merge into `dev`: it sets the version of the next release in the version files and previews the notes in its description. A `release: major`, `release: minor` or `release: patch` label on it chooses another version, `release: beta` a prerelease.
+3. **Merging the preparation pull request** makes the bot open the release pull request (`dev` → `main`), titled `Release - <subtitle>` with an automatic subtitle. Change the part after the dash to choose the release title, or leave just `Release` for the automatic one. Nobody types the version: it comes from the version files. Its check fails while the version is not above the last tag.
+4. **Merging it** runs `release.yml` on `main`: notes and title from the pull requests merged since the last tag, images built and smoke-tested per platform, pushed and tagged, and only then the GitHub release with its tag. The bot then comments "Released in vX.Y.Z" on every pull request of the release and on the issues they close. If a step fails, nothing is published; fix the cause and re-run the failed jobs.
+
+Without the bot (or to look ahead), `pnpm release:preview` prints the next version, the title and the notes, and `pnpm release:prepare` writes the version into the version files for a pull request into `dev`.
 
 GitHub Releases are the only changelog. No file in the repository holds release notes; a documentation site that shows a changelog loads the releases from the GitHub API in the browser.
 
@@ -68,14 +70,14 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 - `## Changelog` replaces the title with its bullets, for a different wording or several lines. A bullet may start with its own scope.
 - `## Breaking changes` (also `## Before updating` or `## Upgrade notes`) is required with `changelog: breaking`. Its text goes on top of the release as `> ⚠️ **Breaking:** …`; the same section on another pull request appears as `> ⚠️ **Before updating:** …`.
 - `Fixes #N` links the issue in the line. `Reported-by: @login` thanks the reporter.
-- `Advisory: GHSA-xxxx-xxxx-xxxx` (one or more ids) links the repository's security advisory in the line and thanks everyone it credits, like `Reported-by`. The credits are read when the release is published. A published advisory is readable with the workflow token; a draft only with a token that may read security advisories, passed as the `advisory-token` secret of `release.yml` (a GitHub App with *Repository security advisories: read*). Without one the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead. The author, commit authors and `Co-authored-by` co-authors are thanked too, except the repository owner, the `maintainers` of the configuration and bots.
+- `Advisory: GHSA-xxxx-xxxx-xxxx` (one or more ids) links the repository's security advisory in the line and thanks everyone it credits, like `Reported-by`. The credits are read when the release is published. A published advisory is readable with the workflow token; a draft only with a token that may read security advisories, such as the release bot's (`bot-app-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead. The author, commit authors and `Co-authored-by` co-authors are thanked too, except the repository owner, the `maintainers` of the configuration and bots.
 
 A line ends with the issue it closes, then the thanks with the pull request: `- **self-hosting**: Cap the storage ([#88](…)) Thanks @MicLieg ([#118](…))`. A line with neither links its pull request.
 
 ## Versions and titles
 
-- `pnpm release:prepare` (or `auto`) takes the step the labels ask for. `patch`, `minor`, `major` or an exact version like `2.0.0` overrule it.
-- `--beta` makes it the next prerelease of that version, `X.Y.Z-beta.N`, counted from the existing tags (only when `prerelease` is on). A prerelease is marked as such on GitHub, its notes list the pull requests since the tag before it, and its images get `:vX.Y.Z-beta.N` and `:beta`, never `:latest` or `:vX`.
+- The bot and `pnpm release:prepare` (or `auto`) take the step the labels ask for. On the preparation pull request the labels `release: patch`, `release: minor` and `release: major` overrule it (the largest one wins); locally `patch`, `minor`, `major` or an exact version like `2.0.0` do.
+- `release: beta` on the preparation pull request, or `--beta` locally, makes it the next prerelease of that version, `X.Y.Z-beta.N`, counted from the existing tags (only when `prerelease` is on). A prerelease is marked as such on GitHub, its notes list the pull requests since the tag before it, and its images get `:vX.Y.Z-beta.N` and `:beta`, never `:latest` or `:vX`.
 - The release title is `vX.Y.Z - <subtitle>`. The version always comes from the version files. The subtitle comes from the title of the merged release pull request: `Release - Device pairing, instant branding` (also `Release: …` or `Release …`). A version in that title is optional (`Release v1.4.0 - …`); when there is one, it must match the version files or the check fails. A title that names no subtitle (`Release`, or one that does not start with `Release`, like `Dev`) takes the automatic subtitle: the feature titles of the release without their scope, only those of at most 40 characters (longer ones are skipped, never cut), at most three and at most 60 characters in all, with "and more" when some are left out. The same pull requests always give the same title. Without a short enough feature title the release is titled `vX.Y.Z` alone. `pnpm release:preview` prints the automatic title.
 - The first release of a repository (no tag yet) takes the overview from the file `initialRelease` names, when there is one.
 
@@ -114,7 +116,25 @@ Every key is optional; the shared defaults are in [`release-tool/defaults.json`]
 | `subtitle` | `{ "features": 3, "maxLength": 60, "titleLength": 40 }`: how the automatic subtitle is built. |
 | `categories` | Replaces the shared categories completely. Rarely needed. |
 
-Create the labels once with `node <SkyBot>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
+| `releasePrepareBranch` | The branch of the bot's preparation pull request, `skyfay/release-next` unless set. |
+
+Create the labels (`changelog: …` and `release: …`) once with `node <SkyBot>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
+
+### The release bot
+
+The bot is a GitHub App owned by the account of the repositories (Skyfay's is *Skyfay Secretary*). Pull requests and pushes made with the workflow token of GitHub Actions start no workflows, so the preparation pull request would get no checks; the app's token does not have that limit.
+
+1. Create the app (Settings > Developer settings > GitHub Apps), without a webhook, with these repository permissions: **Contents** read and write, **Pull requests** read and write, **Issues** read and write, **Workflows** read and write (the preparation branch follows `dev`, which may change workflow files), **Repository security advisories** read (the credits of draft advisories), Metadata read. Generate a private key.
+2. Install it on each repository that uses the flow.
+3. In each repository, set the variable `RELEASE_BOT_APP_ID` (the app id) and the secret `RELEASE_BOT_PRIVATE_KEY` (the whole `.pem` file).
+4. Call `release-pr.yml` as below and pass `bot-app-id` and `bot-private-key` to `release.yml` for the comments. Actions > Release bot > Run workflow with dry run checks the installation and permissions and prints what the bot would do.
+
+Rules the bot keeps:
+
+- It writes only to `skyfay/release-next`: one commit of its own on top of `dev`, rebuilt when `dev` moves. Once someone else commits there (merge commits aside), it leaves the branch alone and says in a comment which version it would set.
+- The preparation pull request carries `changelog: internal`, so it never appears in the notes. When nothing waits for a release (only internal pull requests since the last tag), the bot closes it.
+- A version on `dev` above every tag waits for its release: the bot opens the release pull request `dev` → `main` unless one is open, and does not touch its title afterwards. A prerelease waiting there is released before the bot prepares the next version.
+- Every run computes everything again, and a newer run cancels an older one.
 
 ### Workflows
 
@@ -136,6 +156,32 @@ jobs:
 ```
 
 **The release runs the repository's own checks first.** Every repository calls its own check workflows (lint, types, tests, build, end-to-end tests) as jobs of its release workflow, and the SkyBot release job `needs` them. So every release is checked again on exactly the commit that is released, and no image is built and no release is published unless the checks pass. The check workflows get `workflow_call` as an extra trigger for this. End-to-end tests then need no run of their own after a push to `main`.
+
+```yaml
+# .github/workflows/release-bot.yml
+name: Release bot
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    types: [labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      dry-run: { type: boolean, default: true }
+permissions:
+  contents: read
+jobs:
+  release-pr:
+    name: Release bot
+    # On pull requests only for the `release: …` labels of the preparation pull request.
+    if: github.event_name != 'pull_request' || (github.head_ref == 'skyfay/release-next' && startsWith(github.event.label.name, 'release:'))
+    uses: Skyfay/SkyBot/.github/workflows/release-pr.yml@v1
+    with:
+      app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+```
 
 ```yaml
 # .github/workflows/release.yml
@@ -173,8 +219,10 @@ jobs:
       dockerhub-username: ${{ vars.DOCKERHUB_USERNAME }}
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
       tag: ${{ inputs.tag }}
+      bot-app-id: ${{ vars.RELEASE_BOT_APP_ID }}
     secrets:
       dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+      bot-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
 ```
 
 ```yaml
@@ -187,7 +235,9 @@ jobs:
       images: '[{"name": "myapp", "health": "/api/health", "port": 3000}]'
 ```
 
-**`release.yml` inputs:** `images` (below; `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none; not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing; the notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `tool-ref`. Secrets: `dockerhub-token`, `advisory-token` (optional, see the advisory line above). Secrets are passed explicitly, never with `secrets: inherit`.
+**`release.yml` inputs:** `images` (below; `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none; not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing; the notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `bot-app-id` (the release bot: comments after the release, credits of draft advisories), `tool-ref`. Secrets: `dockerhub-token`, `bot-private-key` (with `bot-app-id`), `advisory-token` (optional, see the advisory line above). Secrets are passed explicitly, never with `secrets: inherit`.
+
+**`release-pr.yml` inputs:** `app-id` (required), `dry-run` (check the app's installation and permissions, warn instead of failing, and print what the bot would do), `tool-ref`. Secret: `app-private-key`.
 
 **An image** is an object with `name` (the repository on GHCR, `ghcr.io/<owner>/<name>`, and on Docker Hub), `context` (default `.`), `dockerfile`, `build-args` (lines `KEY=value`; `VERSION=<tag>` is always passed), `description` and `license` (OCI labels), and its smoke test: `health` (a path on `port`, default 3000, or a full URL; must answer within `timeout` seconds, default 60) with `env` (variables) and `random-env` (names set to random values), or `smoke` (a shell command that tests `$IMAGE_REF` itself). `readme` overrides `dockerhub-readme` for the image.
 
@@ -202,6 +252,9 @@ node release-tool/src/cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--
 node release-tool/src/cli.ts release-info [--dry-run] [--tag vX.Y.Z] [--out .release]
 node release-tool/src/cli.ts check-pr
 node release-tool/src/cli.ts labels
+node release-tool/src/cli.ts release-pr [--dry-run]                    # the bot, in GitHub Actions
+node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]  # the comments after a release
+node release-tool/src/cli.ts bot-check                                 # APP_ID and PRIVATE_KEY: the app's installation and permissions
 ```
 
 ## For AI agents working in a repository that uses SkyBot
@@ -210,8 +263,9 @@ node release-tool/src/cli.ts labels
 - A `changelog: breaking` pull request needs a `## Breaking changes` section that says what breaks and what to do.
 - Dependency updates are `changelog: internal` with the scope `deps`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
 - Never tag, never create or edit a GitHub release, never write release notes or a changelog file by hand. Releases are published by `release.yml` after the release pull request is merged.
-- To prepare a release, run `pnpm release:preview`, then `pnpm release:prepare` on `dev` and commit the version files in a pull request into `dev`. Choose `major` only when the owner asks for it.
-- When asked to open the release pull request (`dev` → `main`): check the version with `pnpm release:preview` (the version files on `dev` must already be above the last tag), title it `Release vX.Y.Z - <subtitle>` with the version of the version files, or `Release - <subtitle>`. The subtitle is short (at most about 50 characters), in English and names the main changes users notice, taken from the preview's notes. Leave the description empty apart from a line that the notes are generated on merge. Never merge it: merging publishes the release.
+- With the release bot, never set the version yourself: the bot's preparation pull request (`skyfay/release-next`) does it, and merging that opens the release pull request into `main`. Add `release: major` to it only when the owner asks for a major version. Never commit to `skyfay/release-next`.
+- Without the bot, to prepare a release, run `pnpm release:preview`, then `pnpm release:prepare` on `dev` and commit the version files in a pull request into `dev`. Choose `major` only when the owner asks for it.
+- When asked to open the release pull request (`dev` → `main`) yourself: check the version with `pnpm release:preview` (the version files on `dev` must already be above the last tag), title it `Release vX.Y.Z - <subtitle>` with the version of the version files, or `Release - <subtitle>`. The subtitle is short (at most about 50 characters), in English and names the main changes users notice, taken from the preview's notes. Leave the description empty apart from a line that the notes are generated on merge. Never merge it: merging publishes the release.
 
 ## Developing SkyBot
 
@@ -219,9 +273,8 @@ node release-tool/src/cli.ts labels
 cd release-tool && pnpm install && pnpm test && pnpm typecheck
 ```
 
-`src/notes.ts`, `src/version.ts`, `src/config.ts` and `src/images.ts` are pure and tested in `test/`; `src/cli.ts` and `src/images-cli.ts` talk to git, GitHub and Docker. The `Self-test` workflow runs the tests and the image workflow against a fixture image on every pull request. Release SkyBot by pointing the `v1` tag at a tested commit of `main`; a change that breaks the inputs of a workflow needs `v2`.
+`src/notes.ts`, `src/version.ts`, `src/config.ts`, `src/bot.ts` and `src/images.ts` are pure and tested in `test/`; `src/cli.ts` and `src/images-cli.ts` talk to git, GitHub and Docker. The `Self-test` workflow runs the tests and the image workflow against a fixture image on every pull request. Release SkyBot by pointing the `v1` tag at a tested commit of `main`; a change that breaks the inputs of a workflow needs `v2`.
 
 ## Not built yet
 
-- **A GitHub App** (it needs *Repository security advisories: read* for the credits of draft advisories) that keeps a release pull request from `dev` to `main` up to date (version, title, the notes as its description), with a `release: major` label on it for a major version, so `release:prepare` is no longer run by hand.
-- **Comments** "Released in vX.Y.Z" on the pull requests and issues of a release.
+- **Open code scanning alerts** of `dev` as a comment on the preparation pull request (needs *Code scanning alerts: read* for the app).
