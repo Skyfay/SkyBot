@@ -38,9 +38,11 @@ import {
   advisoryIds,
   advisoryUrl,
   autoSubtitle,
+  bodyProblem,
   bumpOf,
   coAuthors,
   isBot,
+  issueNumbers,
   isChange,
   labelProblem,
   mergedPullRequests,
@@ -130,10 +132,21 @@ function authorOf(user: ApiPull["user"]): string {
   return user.type === "Bot" && !isBot(user.login) ? `${user.login}[bot]` : user.login
 }
 
-/** The issues a pull request closes, from GitHub's closing references (`Fixes #12` and the sidebar). */
-function closingIssues(repo: string, n: number): { number: number; url: string }[] {
-  const out = run("gh", ["pr", "view", String(n), "--repo", repo, "--json", "closingIssuesReferences", "--jq", ".closingIssuesReferences"])
-  return (JSON.parse(out || "[]") as { number: number; url: string }[]).map((i) => ({ number: i.number, url: i.url }))
+/**
+ * The issues of the `Issue: #N` lines of a pull request. A number that is no issue of the
+ * repository (a typo, a pull request) is left out with a warning.
+ */
+function linkedIssues(repo: string, n: number, body: string | null): { number: number; url: string }[] {
+  return issueNumbers(body).flatMap((number) => {
+    try {
+      const issue = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/issues/${number}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { html_url: string; pull_request?: unknown }
+      if (!issue.pull_request) return [{ number, url: issue.html_url }]
+    } catch {
+      // not found: warned below
+    }
+    console.log(`::warning::#${n} names #${number} in an \`Issue:\` line, which is no issue of ${repo}; it is left out.`)
+    return []
+  })
 }
 
 /** Advisories whose credits could not be read, for the run summary. */
@@ -174,7 +187,7 @@ function pullRequest(repo: string, n: number): PullRequest {
       ...(c.author?.login ? [c.author.login] : []),
       ...coAuthors(c.commit.message),
     ]),
-    issues: closingIssues(repo, n),
+    issues: linkedIssues(repo, n, pr.body),
     advisories: advisoryIds(pr.body).map((id) => {
       const credits = advisoryCredits(repo, id)
       if (credits === null) unreadAdvisories.push({ pr: n, id })
@@ -346,13 +359,13 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   })
 }
 
-/** Checks a pull request: label, title and breaking section; a release pull request its version. */
+/** Checks a pull request: label, title, breaking section and no closing keyword; a release pull request its version. */
 function checkPr(): void {
   const { pull_request: api } = event<{ pull_request: ApiPull }>()
   const pr = { title: api.title, body: api.body ?? "", labels: api.labels.map((l) => l.name), author: authorOf(api.user) }
   if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title, api.body)
   if ([config.devBranch, config.releaseBranch].includes(api.head.ref)) return console.log("Sync pull request: no label or title rules.")
-  const problems = [labelProblem(pr, config), titleProblem(pr, config)].filter(Boolean)
+  const problems = [labelProblem(pr, config), titleProblem(pr, config), bodyProblem(pr.body)].filter(Boolean)
   for (const problem of problems) console.error(`::error::${problem}`)
   if (problems.length) process.exit(1)
   console.log("Changelog label and title are fine.")
@@ -534,7 +547,7 @@ function commentRelease(tag: string, dryRun: boolean): void {
     if (pr.head.ref === config.releasePrepareBranch || pr.head.ref === config.devBranch || pr.base.ref === config.releaseBranch) continue
     if (isBot(authorOf(pr.user))) continue
     targets.add(n)
-    for (const issue of closingIssues(repo, n)) targets.add(issue.number)
+    for (const issue of linkedIssues(repo, n, pr.body)) targets.add(issue.number)
   }
   const marker = `${RELEASED_MARKER} ${tag} -->`
   let written = 0

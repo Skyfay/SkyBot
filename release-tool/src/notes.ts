@@ -12,7 +12,7 @@ export type PullRequest = {
   author: string
   /** Logins of everyone who wrote a commit of the pull request, co-authors included. */
   contributors: string[]
-  /** The issues the pull request closes (GitHub's closing references). */
+  /** The issues of its `Issue: #N` lines (they link the issue, they never close it). */
   issues: { number: number; url: string }[]
   /**
    * The security advisories of `Advisory: GHSA-...` lines, with the logins GitHub credits on each.
@@ -81,10 +81,17 @@ export function breakingLabel(config: Config): string {
 /** The headings of the section that tells what breaks and what to do. */
 const BREAKING_HEADINGS = /^(breaking changes?|before updating|upgrade notes)$/i
 
-/** The lines under a heading of the description (`## <name>`), up to the next heading, without comments. */
+/**
+ * The lines of a description that are meant for the tool, not for readers: `Issue:`,
+ * `Reported-by:`, `Advisory:`, `Co-authored-by:` and GitHub's closing keywords (`Fixes #12`).
+ * They count wherever they stand, and never end up in a section's text.
+ */
+const META_LINE = /^\s*(?:(?:issues?|reported-by|advisor(?:y|ies)|co-authored-by)\s*:|(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+)?#\d+)/i
+
+/** The lines under a heading of the description (`## <name>`), up to the next heading, without comments and meta lines. */
 function sectionLines(body: string | null, heading: RegExp): string[] | null {
   if (!body) return null
-  const lines = withoutComments(body).split(/\r?\n/)
+  const lines = withoutComments(body).split(/\r?\n/).filter((line) => !META_LINE.test(line))
   const start = lines.findIndex((line) => {
     const m = /^#{2,6}\s+(.+?)\s*$/.exec(line.trim())
     return m !== null && heading.test(m[1])
@@ -188,6 +195,30 @@ export function advisoryIds(body: string | null): string[] {
 /** The page of a repository's security advisory. */
 export function advisoryUrl(repo: string, id: string): string {
   return `https://github.com/${repo}/security/advisories/${id}`
+}
+
+/**
+ * The issues of `Issue: #12` lines in the description (`Issues: #12, #15` too), each once, in
+ * order. Unlike `Fixes #12` GitHub does not close them: the owner closes issues by hand.
+ */
+export function issueNumbers(body: string | null): number[] {
+  if (!body) return []
+  const numbers = [...withoutComments(body).matchAll(/^\s*issues?:\s*(.+)$/gim)].flatMap((m) => [...m[1].matchAll(/(?<![\w/])#(\d+)\b/g)].map((n) => Number(n[1])))
+  return [...new Set(numbers)]
+}
+
+/** A line with a GitHub closing keyword (`Fixes #12`, `closes #3`), which would close the issue on merging into the default branch. */
+export function closingKeyword(body: string | null): string | null {
+  if (!body) return null
+  return /^\s*((?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+)?#\d+)/im.exec(withoutComments(body))?.[1] ?? null
+}
+
+/** The message of the description check, or null: an issue is named with `Issue: #N`, never with a closing keyword. */
+export function bodyProblem(body: string | null): string | null {
+  const closing = closingKeyword(body)
+  if (!closing) return null
+  const n = /#(\d+)/.exec(closing)![1]
+  return `Write \`Issue: #${n}\` instead of \`${closing}\`: issues are closed by hand, and a closing keyword would close it.`
 }
 
 /** `Reported-by: @a, @b` lines in the pull request body (for example a security report), as logins. */

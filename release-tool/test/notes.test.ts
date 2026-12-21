@@ -3,7 +3,10 @@ import {
   advisoryIds,
   advisoryUrl,
   autoSubtitle,
+  bodyProblem,
   breakingText,
+  closingKeyword,
+  issueNumbers,
   bumpOf,
   changelogSection,
   coAuthors,
@@ -101,6 +104,30 @@ describe("description sections", () => {
   it("keeps the lines of a breaking section", () => {
     expect(breakingText("## Breaking changes\n\nRename `A`.\n\n- step one\n- step two\n\n\n## Tests\nx")).toBe("Rename `A`.\n\n- step one\n- step two")
     expect(breakingText("## Summary\nx")).toBeNull()
+  })
+
+  it("leaves the tool's lines out of a section, wherever they stand", () => {
+    const body = "## Breaking changes\n\nRename `A`.\n\nIssue: #12\nReported-by: @someone\nAdvisory: GHSA-abcd-2345-wxyz\nFixes #13\nCo-authored-by: X <x@y.z>\n\n## Changelog\n\n- Rename A\nIssues: #14"
+    expect(breakingText(body)).toBe("Rename `A`.")
+    expect(changelogSection(body)).toEqual(["Rename A"])
+    expect(issueNumbers(body)).toEqual([12, 14])
+    expect(reportedBy(body)).toEqual(["someone"])
+  })
+})
+
+describe("issues", () => {
+  it("reads Issue lines, several numbers each, once, never from comments", () => {
+    expect(issueNumbers("Issue: #12, #15\nissues: #15 and #3\n<!-- Issue: #99 -->\nSee #7")).toEqual([12, 15, 3])
+    expect(issueNumbers("Issue: Skyfay/Other#4")).toEqual([])
+    expect(issueNumbers(null)).toEqual([])
+  })
+
+  it("refuses closing keywords, which would close the issue", () => {
+    expect(closingKeyword("Text\nFixes #88")).toBe("Fixes #88")
+    expect(closingKeyword("closes: Skyfay/SkyLearn#3")).toBe("closes: Skyfay/SkyLearn#3")
+    expect(closingKeyword("Fixes the leak.\nThis fixes #4 in passing\n<!-- Fixes #5 -->")).toBeNull()
+    expect(bodyProblem("Resolved #9")).toContain("`Issue: #9`")
+    expect(bodyProblem("Issue: #9")).toBeNull()
   })
 })
 
