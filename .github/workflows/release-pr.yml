@@ -75,8 +75,12 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Check the app
-        run: node "$RUNNER_TEMP/skybot/release-tool/src/cli.ts" bot-check
+        run: |
+          args=(bot-check)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node "$RUNNER_TEMP/skybot/release-tool/src/cli.ts" "${args[@]}"
         env:
+          DRY_RUN: ${{ inputs.dry-run }}
           APP_ID: ${{ inputs.app-id }}
           PRIVATE_KEY: ${{ secrets.app-private-key }}
           GH_TOKEN: ${{ github.token }}

@@ -7,7 +7,7 @@
 //   node release-tool/src/cli.ts labels
 //   node release-tool/src/cli.ts release-pr [--dry-run]
 //   node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]
-//   node release-tool/src/cli.ts bot-check
+//   node release-tool/src/cli.ts bot-check [--dry-run]
 //
 // prepare runs locally with a logged-in GitHub CLI, the rest in GitHub Actions (the reusable
 // workflows of this repository). See README.md.
@@ -22,6 +22,7 @@ import {
   MANUAL_MARKER,
   missingPermissions,
   nextReleaseVersion,
+  OPTIONAL_PERMISSIONS,
   overrideOf,
   plan,
   prepareBody,
@@ -542,7 +543,7 @@ function commentRelease(tag: string, dryRun: boolean): void {
  * Checks that the GitHub App (APP_ID, PRIVATE_KEY) is installed on this repository with the
  * permissions the release bot needs.
  */
-async function botCheck(): Promise<void> {
+async function botCheck(dryRun: boolean): Promise<void> {
   const repo = repository()
   const appId = process.env.APP_ID
   const key = process.env.PRIVATE_KEY
@@ -564,10 +565,14 @@ async function botCheck(): Promise<void> {
   if (!res.ok) fail(`GitHub answered ${res.status} for the app's installation.`)
   const installation = (await res.json()) as { app_slug: string; permissions: Record<string, string>; repository_selection: string }
   const missing = missingPermissions(installation.permissions)
+  const optional = missingPermissions(installation.permissions, OPTIONAL_PERMISSIONS)
   summary(`App ${installation.app_slug} is installed on ${repo} (${installation.repository_selection} repositories) with ${Object.entries(installation.permissions).map(([k, v]) => `${k}: ${v}`).join(", ")}.`)
+  const fix = "Change them in the app's settings (Permissions & events), then accept the new permissions in the installation."
+  if (optional.length) console.log(`::warning::The app ${installation.app_slug} lacks ${optional.join(", ")}: the credits of draft security advisories cannot be read. ${fix}`)
   if (missing.length) {
-    console.log(`::error::The app ${installation.app_slug} lacks permissions: ${missing.join(", ")}. Change them in the app's settings, then accept them in the installation.`)
-    process.exit(1)
+    // A dry run goes on, to show what the bot would do.
+    console.log(`::${dryRun ? "warning" : "error"}::The app ${installation.app_slug} lacks permissions: ${missing.join(", ")}. ${fix}`)
+    if (!dryRun) process.exit(1)
   }
 }
 
@@ -598,7 +603,7 @@ else if (command === "check-pr") checkPr()
 else if (command === "labels") labels()
 else if (command === "release-pr") releasePr(process.argv.includes("--dry-run"))
 else if (command === "comment-release") commentRelease(option("--tag") ?? fail("comment-release needs --tag vX.Y.Z"), process.argv.includes("--dry-run"))
-else if (command === "bot-check") await botCheck()
+else if (command === "bot-check") await botCheck(process.argv.includes("--dry-run"))
 else {
   console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels | release-pr [--dry-run] | comment-release --tag vX.Y.Z [--dry-run] | bot-check")
   process.exit(2)

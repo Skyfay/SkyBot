@@ -4,6 +4,7 @@ import {
   manualComment,
   missingPermissions,
   nextReleaseVersion,
+  OPTIONAL_PERMISSIONS,
   overrideOf,
   plan,
   prepareBody,
@@ -110,8 +111,9 @@ describe("texts", () => {
 
 describe("missingPermissions", () => {
   it("lists what the app lacks", () => {
-    const full = { contents: "write", pull_requests: "write", issues: "write", workflows: "write", metadata: "read", repository_advisories: "read" }
+    const full = { contents: "write", pull_requests: "write", issues: "write", workflows: "write", metadata: "read" }
     expect(missingPermissions(full)).toEqual([])
     expect(missingPermissions({ ...full, issues: "read", workflows: undefined as unknown as string })).toEqual(["issues: write (has read)", "workflows: write"])
+    expect(missingPermissions(full, OPTIONAL_PERMISSIONS)).toEqual(["repository_advisories: read"])
   })
 })

@@ -112,6 +112,10 @@ export const APP_PERMISSIONS: Record<string, "read" | "write"> = {
   issues: "write",
   workflows: "write",
   metadata: "read",
+}
+
+/** Permissions the bot works without, at a loss: the credits of draft advisories. */
+export const OPTIONAL_PERMISSIONS: Record<string, "read" | "write"> = {
   repository_advisories: "read",
 }
 
