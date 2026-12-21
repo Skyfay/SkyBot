@@ -262,7 +262,7 @@ jobs:
 
   # ── README on Docker Hub ────────────────────────────────────
   readme:
-    name: Docker Hub README
+    name: Docker Hub README (${{ matrix.image.name }})
     needs: [prepare, manifest]
     if: ${{ !failure() && !cancelled() && needs.prepare.outputs.release == 'true' && !inputs.dry-run && needs.prepare.outputs.prerelease != 'true' && inputs.dockerhub-username != '' && needs.prepare.outputs.count != '0' }}
     runs-on: ubuntu-latest
