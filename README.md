@@ -37,6 +37,13 @@ Each pull request gets exactly one label. All of them start with `changelog: `, 
 - With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch.
 - The largest step of the listed pull requests sets the next version. **A breaking change is a minor step:** a major version is only ever chosen by hand.
 
+### Dependency updates
+
+Dependency updates are `changelog: internal` with the scope `deps` and stay out of the release notes. Pull requests of Dependabot and other bots count as internal without a label, so they pass the check as they are; a repository can also give them the label in `.github/dependabot.yml` (`labels: ["changelog: internal"]`). Two exceptions:
+
+- An update that fixes a security vulnerability gets `changelog: security`, a user-facing scope and the advisory in the title, like `self-hosting: Update sharp to fix CVE-2026-1234`.
+- An update operators notice (a new Node version in the Docker image, a raised minimum version of a database or runtime) gets `changelog: improvement`, or `changelog: breaking` with a `## Breaking changes` section when operators must act.
+
 ### Title
 
 The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `deps`, `repo`, `refactor`) without `changelog: internal`, a lower-case text, a tag in brackets, a full stop at the end and more than 90 characters. Without scopes it refuses a type prefix like `feat:`.
@@ -184,6 +191,7 @@ node release-tool/src/cli.ts labels
 
 - Open every pull request into `dev` with exactly one `changelog: …` label and a title `<scope>: <Text>` (scopes in the repository's `.github/release.json`), written as the change a user notices. Use `changelog: internal` for CI, tests, tooling, refactoring and follow-ups to unreleased work.
 - A `changelog: breaking` pull request needs a `## Breaking changes` section that says what breaks and what to do.
+- Dependency updates are `changelog: internal` with the scope `deps`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
 - Never tag, never create or edit a GitHub release, never write release notes or a changelog file by hand. Releases are published by `release.yml` after the release pull request is merged.
 - To prepare a release, run `pnpm release:preview`, then `pnpm release:prepare` on `dev` and commit the version files; title the release pull request `Release vX.Y.Z - <subtitle>` with the subtitle the preview suggests. Choose `major` only when the owner asks for it.
 
