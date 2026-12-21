@@ -264,10 +264,11 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   const notes = notesFor(repo, version, previousTag(all, version), head, subtitle)
   const docker = dockerTags(version)
   const tag = `v${version}`
-  fs.mkdirSync(path.join(root, out), { recursive: true })
-  fs.writeFileSync(path.join(root, out, "notes.md"), notes.body)
-  fs.writeFileSync(path.join(root, out, "title.txt"), `${notes.title}\n`)
-  fs.writeFileSync(path.join(root, out, "docker-tags.txt"), `${docker.join("\n")}\n`)
+  const dir = path.resolve(root, out)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, "notes.md"), notes.body)
+  fs.writeFileSync(path.join(dir, "title.txt"), `${notes.title}\n`)
+  fs.writeFileSync(path.join(dir, "docker-tags.txt"), `${docker.join("\n")}\n`)
   summary(`## ${notes.title}\n\n${notes.body}`)
   output({
     release: "true",
