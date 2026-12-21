@@ -4,6 +4,7 @@ The shared release flow of the Skyfay repositories: one way to label pull reques
 
 - [`release-tool/`](release-tool): release notes, versions and pull request checks (TypeScript, Node 24, no runtime dependencies).
 - [`.github/workflows/`](.github/workflows): the reusable workflows `pr-check.yml`, `release-pr.yml` (the release bot), `release.yml` and `image-pr-build.yml`.
+- [`AGENTS.md`](AGENTS.md): the rules for writing pull requests and handling releases, for agents and people. This README is the reference for setting SkyBot up.
 
 ## The flow
 
@@ -45,41 +46,15 @@ Each pull request gets exactly one label. All of them start with `changelog: `, 
 - With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch. Pull requests of bots need a label like everyone else's.
 - The largest step of the listed pull requests sets the next version. **A breaking change is a minor step:** a major version is only ever chosen by hand.
 
-### Dependency updates
+### Writing a pull request
 
-Dependencies are updated together, about once a month, in one pull request labelled `changelog: dependencies` and titled `deps: Update dependencies` (the scope `deps` belongs to this label only and is not repeated in the line). It is a normal line under 📦 Dependencies and a patch step. Two exceptions:
+How to title a pull request, which label to give it, the sections and lines of its description (`## Changelog`, `## Breaking changes`, `Issue: #N`, `Reported-by:`, `Advisory:`) and the monthly dependency update are in [AGENTS.md](AGENTS.md). The `pr-check` workflow enforces the label, the title and the absence of closing keywords.
 
-- An update that fixes a security vulnerability gets `changelog: security`, a user-facing scope and the advisory in the title, like `self-hosting: Update sharp to fix CVE-2026-1234`.
-- An update operators notice (a new Node version in the Docker image, a raised minimum version of a database or runtime) gets `changelog: improvement`, or `changelog: breaking` with a `## Breaking changes` section when operators must act.
-
-### Title
-
-The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `repo`, `refactor`) without `changelog: internal`, `deps` without `changelog: dependencies`, a lower-case text, a tag in brackets and a full stop at the end. There is no length limit. Without scopes it refuses a type prefix like `feat:`.
-
-### Sections of the description
-
-```markdown
-## Changelog
-
-- Show the gems of a topic on its page
-- account: Keep the theme with the account
-
-## Breaking changes
-
-Rename `SKYAUTH_CLIENT_SECRET` to `OIDC_CLIENT_SECRET_SKYAUTH` before you deploy.
-
-Issue: #88
-Reported-by: @someone
-Advisory: GHSA-xxxx-xxxx-xxxx
-```
-
-- `## Changelog` replaces the title with its bullets, for a different wording or several lines. A bullet may start with its own scope.
-- `## Breaking changes` (also `## Before updating` or `## Upgrade notes`) is required with `changelog: breaking`. Its text goes on top of the release as `> ⚠️ **Breaking:** …`; the same section on another pull request appears as `> ⚠️ **Before updating:** …`.
-- `Issue: #N` (several allowed: `Issue: #12, #15`) links the issue in the line and gets it the "Released in" comment. It never closes the issue: issues are closed by hand. GitHub's closing keywords (`Fixes #N`, `Closes #N`, `Resolves #N` at the start of a line) fail the check, because they would close it (and into `dev` GitHub ignores them anyway). `Reported-by: @login` thanks the reporter.
-- These lines (`Issue:`, `Reported-by:`, `Advisory:`) may stand anywhere in the description, also under another section: they are never part of a section's text.
-- `Advisory: GHSA-xxxx-xxxx-xxxx` (one or more ids) links the repository's security advisory in the line and thanks everyone it credits, like `Reported-by`. The credits are read when the release is published. A published advisory is readable with the workflow token; a draft only with a token that may read security advisories, such as the release bot's (`bot-app-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead. The author, commit authors and `Co-authored-by` co-authors are thanked too, except the repository owner, the `maintainers` of the configuration and bots.
+### How the notes read
 
 A line ends with its references, each in brackets and a link: the issues, the advisories, then always the pull request as a bare number; the thanks follow when there is someone to thank. `- **self-hosting**: Cap the storage (Issue [#88](…)) ([#118](…)) Thanks @MicLieg`, `- **account**: Check the redirect ([GHSA-…](…)) ([#162](…)) Thanks @a, @b`, `- **packs**: Add flags ([#119](…))`. Several issues read `(Issues #12, #15)`. Every line of a `## Changelog` section gets the same references.
+
+The credits of an advisory are read when the release is published. A published advisory is readable with the workflow token. A draft is readable only with a token that may read security advisories, such as the release bot's (`bot-app-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one, the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead.
 
 ## Versions and titles
 
@@ -121,7 +96,6 @@ Every key is optional; the shared defaults are in [`release-tool/defaults.json`]
 | `initialRelease` | The notes of the first release. |
 | `releaseBranch`, `devBranch` | `main` and `dev` unless set. |
 | `categories` | Replaces the shared categories completely. Rarely needed. |
-
 | `releasePrepareBranch` | The branch of the bot's preparation pull request, `skyfay/release-next` unless set. |
 
 Create the labels (`changelog: …` and `release: …`) once with `node <SkyBot>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
@@ -263,16 +237,9 @@ node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]  # the com
 node release-tool/src/cli.ts bot-check                                 # APP_ID and PRIVATE_KEY: the app's installation and permissions
 ```
 
-## For AI agents working in a repository that uses SkyBot
+## For AI agents
 
-- Open every pull request into `dev` with exactly one `changelog: …` label and a title `<scope>: <Text>` (scopes in the repository's `.github/release.json`), written as the change a user notices. Use `changelog: internal` for CI, tests, tooling, refactoring and follow-ups to unreleased work.
-- A `changelog: breaking` pull request needs a `## Breaking changes` section that says what breaks and what to do.
-- Name an issue with an `Issue: #N` line in the description, never with `Fixes #N`, `Closes #N` or another closing keyword: the owner closes issues by hand.
-- Dependency updates go in one pull request `deps: Update dependencies` with `changelog: dependencies`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
-- Never tag, never create or edit a GitHub release, never write release notes or a changelog file by hand. Releases are published by `release.yml` after the release pull request is merged.
-- With the release bot, never set the version yourself: the bot's preparation pull request (`skyfay/release-next`) does it, and merging that opens the release pull request into `main`. Add `release: major` to it only when the owner asks for a major version. Never commit to `skyfay/release-next`.
-- Without the bot, to prepare a release, run `pnpm release:preview`, then `pnpm release:prepare` on `dev` and commit the version files in a pull request into `dev`. Choose `major` only when the owner asks for it.
-- When asked to open the release pull request (`dev` → `main`) yourself: check the version with `pnpm release:preview` (the version files on `dev` must already be above the last tag) and title it `Release`, never with a subtitle. Its description is optional free text on top of the release notes: leave it empty unless the owner asks for an intro, and then write it in English. Never merge it: merging publishes the release. The release is always named `vX.Y.Z`. Never rename a release or retag by hand.
+The rules for pull requests and releases in a repository that uses SkyBot are in [AGENTS.md](AGENTS.md). A repository's own `CLAUDE.md` links there and lists only its own scopes, labels and checks.
 
 ## Developing SkyBot
 

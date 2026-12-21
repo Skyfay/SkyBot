@@ -1,0 +1,116 @@
+# Release rules for agents
+
+This file is the single source for how pull requests and releases work in every repository that uses SkyBot. It is written for AI agents and applies to people too. A repository's own `CLAUDE.md` (or `AGENTS.md`) links here and lists only what differs there: its scopes, its extra labels, its images and checks.
+
+The repository's configuration is `.github/release.json`. It holds the scopes, the extra categories (labels), the version files, prereleases and the Docker images. Read it before you choose a scope or a label. The shared defaults are in [`release-tool/defaults.json`](release-tool/defaults.json).
+
+## Every pull request
+
+Open it into `dev` from a feature branch. `main` only ever receives the release pull request.
+
+### Exactly one changelog label
+
+| Label | When | Version step |
+| :--- | :--- | :--- |
+| `changelog: breaking` | Users or operators must act on updating. Needs a `## Breaking changes` section. | minor |
+| `changelog: security` | A security fix or hardening. | patch |
+| `changelog: feature` | Something new. | minor |
+| `changelog: improvement` | An existing feature got better. | minor |
+| `changelog: changed` | Existing behaviour works differently now. | minor |
+| `changelog: removed` | A feature or option is gone. Use `breaking` when operators must act. | minor |
+| `changelog: fix` | A bug fix. | patch |
+| `changelog: performance` | Faster or lighter, nothing else changes. | patch |
+| `changelog: translations` | Translations of the app. | patch |
+| `changelog: docs` | The documentation users or operators read. | patch |
+| `changelog: dependencies` | The monthly dependency update (see below). | patch |
+| `changelog: internal` | CI, tests, tooling, refactoring, and follow-ups to unreleased work. Not listed in the notes. | none |
+
+A repository may add labels of its own (`extraCategories` in `.github/release.json`). Labels without the `changelog: ` prefix belong to issues and do not count.
+
+### The title is the line in the release notes
+
+- Write `<scope>: <Text>`, for example `learning: Show the due forecast`.
+- The scope comes from `scopes` in `.github/release.json`. The internal scopes `ci`, `tests`, `release`, `repo` and `refactor` go only with `changelog: internal`, and `deps` only with `changelog: dependencies`.
+- Write the text as the change a user notices, starting with a capital letter, with no full stop, no type prefix (`feat:`) and no tag in brackets.
+- In a repository without scopes, the title is the text alone.
+
+The check (`Changelog / Label and title`) fails until the label and the title are right.
+
+### The description
+
+All of these are optional unless stated.
+
+```markdown
+## Changelog
+
+- Show the gems of a topic on its page
+- account: Keep the theme with the account
+
+## Breaking changes
+
+Rename `OLD_NAME` to `NEW_NAME` before you deploy.
+
+Issue: #88
+Reported-by: @someone
+Advisory: GHSA-xxxx-xxxx-xxxx
+```
+
+- **`## Changelog`** replaces the title in the notes with its bullets, for different wording or several lines. A bullet may bring its own scope.
+- **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release as `⚠️ Breaking`.
+- **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears as `⚠️ Before updating`.
+- **`Issue: #N`** links an issue (several: `Issue: #12, #15`). The issue gets a "Released in vX.Y.Z" comment.
+  - **Never write `Fixes #N`, `Closes #N`, `Resolves #N`** or another closing keyword at the start of a line. Issues are closed by hand, and the check refuses closing keywords.
+- **`Reported-by: @login`** thanks whoever reported the problem.
+- **`Advisory: GHSA-…`** links the repository's security advisory and thanks everyone it credits.
+- These lines may stand anywhere in the description. They never end up in the text of a section.
+- Authors, commit authors and `Co-authored-by` co-authors are thanked automatically, except the owner, the maintainers and bots.
+
+A line in the notes then reads, for example, `- **learning**: Daily goals (Issue #140) (#163) Thanks @someone`, or without an issue `- **packs**: Add flags (#164)`.
+
+### Dependency updates
+
+Dependencies are updated together, about once a month, in one pull request titled `deps: Update dependencies` and labelled `changelog: dependencies`. There are two exceptions:
+
+- **An update that fixes a vulnerability** gets `changelog: security`, a user-facing scope and the advisory in the title, for example `self-hosting: Update sharp to fix CVE-2026-1234`.
+- **An update operators notice** gets `changelog: improvement`. Examples are a new Node version in the image or a raised minimum version. Use `changelog: breaking` with a `## Breaking changes` section when operators must act.
+
+## The version: the bot's preparation pull request
+
+After every merge into `dev`, the release bot keeps the pull request `skyfay/release-next` → `dev` up to date.
+
+- It sets the next version in the version files and previews the release notes.
+- The version is the largest step the labels ask for. A breaking change is a minor step: a major version is only ever chosen by hand.
+- When nothing is to release (only internal pull requests), the bot closes it.
+
+What you may do there:
+
+- Add `release: major`, `release: minor` or `release: patch` to choose another version. Add `release: beta` for a prerelease `X.Y.Z-beta.N`, only where `prerelease` is on.
+- Add `release: major` only when the owner asks for a major version.
+- Never commit to `skyfay/release-next`, never set the version yourself and never merge it. Merging it is the owner's decision.
+
+## The release pull request
+
+Merging the preparation pull request makes the bot open `dev` → `main`.
+
+- **Title:** always `Release`. `Release vX.Y.Z` with the version of the version files is accepted too. A release has no subtitle, and any other title fails the check.
+- **Description:** optional, for something special only. Text written there (Markdown, English) appears at the top of the release notes, above "What's Changed". Leave it empty unless the owner asks for an intro. The bot's hint is an HTML comment and is left out.
+- **Merging it** publishes the release:
+  1. It runs the repository's checks again and builds and tests the images.
+  2. It pushes the images and creates the annotated tag `vX.Y.Z`.
+  3. It publishes the GitHub release `vX.Y.Z` and comments "Released in vX.Y.Z" on its pull requests and issues.
+- **Never merge it.** Merging publishes the release, and that is the owner's decision.
+- If you are asked to open it yourself, first check with `pnpm release:preview` that the version on `dev` is above the last tag.
+
+The notes are, in this order:
+
+1. The optional intro.
+2. The breaking and before-updating notices.
+3. `## What's Changed`, with one section per label.
+4. The Docker section.
+
+## Never
+
+- Tag, create, edit or delete a GitHub release, or move a tag.
+- Write release notes or a changelog file by hand. GitHub Releases are the only changelog.
+- Edit the version files outside the bot's preparation pull request. Without the bot, use `pnpm release:prepare` in a pull request into `dev`.
+- Merge pull requests that publish something (the preparation and release pull requests), unless the owner asks.
