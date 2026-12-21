@@ -1,0 +1,103 @@
+# Reusable: builds the Docker images like a release does (release.yml), on a native runner per
+# platform, without pushing them, and runs each image's smoke test. Call it on pull requests into
+# the release branch, so a broken image shows up before the merge instead of after the release.
+#
+#   jobs:
+#     image:
+#       name: Image
+#       uses: Skyfay/SkyBot/.github/workflows/image-pr-build.yml@v1
+#       with:
+#         images: '[{"name": "myapp", "health": "/api/health", "port": 3000}]'
+#
+# The images input is described in README.md.
+name: Image build
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        description: JSON list of images (README.md).
+        type: string
+        required: true
+      platforms:
+        description: JSON list of platforms, each built on its own native runner.
+        type: string
+        default: '["linux/amd64","linux/arm64"]'
+      tool-ref:
+        description: The ref of Skyfay/SkyBot whose tool runs; keep it equal to the ref in `uses:`.
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Images
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      count: ${{ steps.matrix.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Skyfay/SkyBot
+          ref: ${{ inputs.tool-ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: matrix
+        run: node release-tool/src/images-cli.ts matrix
+        env:
+          IMAGES: ${{ inputs.images }}
+          PLATFORMS: ${{ inputs.platforms }}
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: setup
+    if: needs.setup.outputs.count != '0'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tool lives outside the workspace, so it never ends up in the build context.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Skyfay/SkyBot
+          ref: ${{ inputs.tool-ref }}
+          path: .skybot
+          persist-credentials: false
+      - run: mv .skybot "$RUNNER_TEMP/skybot"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build (${{ matrix.label }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.image.context || '.' }}
+          file: ${{ matrix.image.dockerfile || '' }}
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: ${{ matrix.image.name }}:pr-${{ matrix.suffix }}
+          build-args: |
+            VERSION=pr-${{ github.event.pull_request.number || github.run_number }}
+            ${{ matrix.image.build-args }}
+          # Reads the release cache, writes under its own scope so the release cache stays untouched.
+          cache-from: |
+            type=gha,scope=build-${{ matrix.image.name }}-${{ matrix.suffix }}
+            type=gha,scope=pr-build-${{ matrix.image.name }}-${{ matrix.suffix }}
+          cache-to: type=gha,scope=pr-build-${{ matrix.image.name }}-${{ matrix.suffix }},mode=max
+      - name: Smoke test
+        run: node "$RUNNER_TEMP/skybot/release-tool/src/images-cli.ts" smoke
+        env:
+          IMAGE_JSON: ${{ toJSON(matrix.image) }}
+          IMAGE_REF: ${{ matrix.image.name }}:pr-${{ matrix.suffix }}

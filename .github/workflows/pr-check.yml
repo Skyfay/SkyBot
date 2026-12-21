@@ -1,0 +1,52 @@
+# Reusable: checks a pull request for the release notes. A change needs exactly one changelog label
+# (`changelog: feature`, ..., or `changelog: internal`), a title that can be a line in the notes
+# and, with `changelog: breaking`, a `## Breaking changes` section. Pull requests of bots without a
+# label count as internal. A release pull request (dev → main) needs a version above the last tag
+# instead; its title may name the subtitle of the release. See README.md.
+#
+# Call it from a workflow that runs on pull_request:
+#
+#   on:
+#     pull_request:
+#       types: [opened, reopened, edited, labeled, unlabeled, synchronize, ready_for_review]
+#   jobs:
+#     changelog:
+#       name: Changelog
+#       uses: Skyfay/SkyBot/.github/workflows/pr-check.yml@v1
+name: Pull request check
+
+on:
+  workflow_call:
+    inputs:
+      tool-ref:
+        description: The ref of Skyfay/SkyBot whose release tool runs; keep it equal to the ref in `uses:`.
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    name: Label and title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A release pull request compares its version with the tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Skyfay/SkyBot
+          ref: ${{ inputs.tool-ref }}
+          path: .skybot
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node .skybot/release-tool/src/cli.ts check-pr
+        env:
+          GH_TOKEN: ${{ github.token }}

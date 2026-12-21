@@ -1,0 +1,17 @@
+{
+  "extraCategories": [
+    { "id": "content", "title": "📚 Content", "bump": "minor", "color": "0e8a16", "description": "new or changed learning content", "after": "improvement" },
+    { "id": "design", "title": "🎨 Design", "bump": "minor", "color": "c5def5", "description": "visible change to look or layout", "after": "content" }
+  ],
+  "scopes": [
+    { "id": "learning", "description": "learning sessions" },
+    { "id": "packs", "description": "learning content" },
+    { "id": "stats", "description": "statistics" },
+    { "id": "account", "description": "sign-in and settings" },
+    { "id": "self-hosting", "description": "operators" }
+  ],
+  "maintainers": ["Skyfay"],
+  "versionFiles": ["package.json", { "path": "docs/version.ts", "pattern": "VERSION = \"([^\"]+)\"" }],
+  "prerelease": true,
+  "docker": { "images": ["skyfay/skylearn"], "platforms": ["linux/amd64", "linux/arm64"] }
+}

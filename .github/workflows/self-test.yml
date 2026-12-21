@@ -1,0 +1,43 @@
+# Tests SkyBot itself on every pull request: the release tool's unit tests and types, and the image
+# workflow against a tiny fixture image (built and smoke-tested, never pushed).
+name: Self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tool:
+    name: Release tool
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: release-tool
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: release-tool/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: release-tool/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  image:
+    name: Image workflow
+    uses: ./.github/workflows/image-pr-build.yml
+    with:
+      images: '[{"name": "skybot-fixture", "context": "release-tool/test/fixtures/image", "health": "/health", "port": 8080, "timeout": 30}]'
+      platforms: '["linux/amd64","linux/arm64"]'
+      tool-ref: ${{ github.event.pull_request.head.sha || github.sha }}
