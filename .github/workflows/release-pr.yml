@@ -24,9 +24,9 @@
 #     release-pr:
 #       name: Release bot
 #       if: github.event_name != 'pull_request' || (github.head_ref == 'skyfay/release-next' && startsWith(github.event.label.name, 'release:'))
-#       uses: Skyfay/SkyBot/.github/workflows/release-pr.yml@v1
+#       uses: Skyfay/Workflows/.github/workflows/release-pr.yml@v1
 #       with:
-#         app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+#         client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
 #       secrets:
 #         app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
 name: Release bot
@@ -34,16 +34,20 @@ name: Release bot
 on:
   workflow_call:
     inputs:
-      app-id:
-        description: The id of the GitHub App of the release bot (repository variable RELEASE_BOT_APP_ID).
+      client-id:
+        description: The client ID of the GitHub App of the release bot (repository variable RELEASE_BOT_CLIENT_ID). Takes the place of app-id.
         type: string
-        required: true
+        default: ""
+      app-id:
+        description: The app id of the GitHub App (repository variable RELEASE_BOT_APP_ID). Deprecated, for repositories without client-id yet.
+        type: string
+        default: ""
       dry-run:
         description: Check the app and say what the bot would do, but change nothing.
         type: boolean
         default: false
       tool-ref:
-        description: The ref of Skyfay/SkyBot whose tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose tool runs; keep it equal to the ref in `uses:`.
         type: string
         default: v1
     secrets:
@@ -65,12 +69,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
-          path: skybot
+          path: skyfay-workflows
           persist-credentials: false
       # Outside the workspace, so the repository's checkout below cannot see or commit it.
-      - run: mv skybot "$RUNNER_TEMP/skybot"
+      - run: mv skyfay-workflows "$RUNNER_TEMP/skyfay-workflows"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -79,16 +83,17 @@ jobs:
         run: |
           args=(bot-check)
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          node "$RUNNER_TEMP/skybot/release-tool/src/cli.ts" "${args[@]}"
+          node "$RUNNER_TEMP/skyfay-workflows/release-tool/src/cli.ts" "${args[@]}"
         env:
           DRY_RUN: ${{ inputs.dry-run }}
-          APP_ID: ${{ inputs.app-id }}
+          APP_ID: ${{ inputs.client-id || inputs.app-id }}
           PRIVATE_KEY: ${{ secrets.app-private-key }}
           GH_TOKEN: ${{ github.token }}
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ inputs.app-id }}
+          client-id: ${{ inputs.client-id }}
+          app-id: ${{ inputs.client-id == '' && inputs.app-id || '' }}
           private-key: ${{ secrets.app-private-key }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,7 +104,7 @@ jobs:
         run: |
           args=(release-pr)
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          node "$RUNNER_TEMP/skybot/release-tool/src/cli.ts" "${args[@]}"
+          node "$RUNNER_TEMP/skyfay-workflows/release-tool/src/cli.ts" "${args[@]}"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOT_SLUG: ${{ steps.app.outputs.app-slug }}

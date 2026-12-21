@@ -12,14 +12,14 @@
 #   jobs:
 #     changelog:
 #       name: Changelog
-#       uses: Skyfay/SkyBot/.github/workflows/pr-check.yml@v1
+#       uses: Skyfay/Workflows/.github/workflows/pr-check.yml@v1
 name: Pull request check
 
 on:
   workflow_call:
     inputs:
       tool-ref:
-        description: The ref of Skyfay/SkyBot whose release tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose release tool runs; keep it equal to the ref in `uses:`.
         type: string
         default: v1
 
@@ -39,14 +39,14 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
-          path: .skybot
+          path: .skyfay-workflows
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
-      - run: node .skybot/release-tool/src/cli.ts check-pr
+      - run: node .skyfay-workflows/release-tool/src/cli.ts check-pr
         env:
           GH_TOKEN: ${{ github.token }}

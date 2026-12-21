@@ -1,6 +1,6 @@
 # Release rules for agents
 
-This file is the single source for how pull requests and releases work in every repository that uses SkyBot. It is written for AI agents and applies to people too. A repository's own `CLAUDE.md` (or `AGENTS.md`) links here and lists only what differs there: its scopes, its extra labels, its images and checks.
+This file is the single source for how pull requests and releases work in every repository that uses Skyfay Workflows. It is written for AI agents and applies to people too. A repository's own `CLAUDE.md` (or `AGENTS.md`) links here and lists only what differs there: its scopes, its extra labels, its images and checks.
 
 The repository's configuration is `.github/release.json`. It holds the scopes, the extra categories (labels), the version files, prereleases and the Docker images. Read it before you choose a scope or a label. The shared defaults are in [`release-tool/defaults.json`](release-tool/defaults.json).
 

@@ -1,4 +1,4 @@
-# Tests SkyBot itself on every pull request: the release tool's unit tests and types, and the image
+# Tests this repository itself on every pull request: the release tool's unit tests and types, and the image
 # workflow against a tiny fixture image (built and smoke-tested, never pushed).
 name: Self-test
 
@@ -38,6 +38,6 @@ jobs:
     name: Image workflow
     uses: ./.github/workflows/image-pr-build.yml
     with:
-      images: '[{"name": "skybot-fixture", "context": "release-tool/test/fixtures/image", "health": "/health", "port": 8080, "timeout": 30}]'
+      images: '[{"name": "workflows-fixture", "context": "release-tool/test/fixtures/image", "health": "/health", "port": 8080, "timeout": 30}]'
       platforms: '["linux/amd64","linux/arm64"]'
       tool-ref: ${{ github.event.pull_request.head.sha || github.sha }}

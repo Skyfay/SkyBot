@@ -1,10 +1,10 @@
-# SkyBot
+# Skyfay Workflows
 
 The shared release flow of the Skyfay repositories: one way to label pull requests, write release notes, set versions and publish releases with their Docker images. Every repository calls the reusable workflows of this repository and keeps only a small configuration of its own.
 
 - [`release-tool/`](release-tool): release notes, versions and pull request checks (TypeScript, Node 24, no runtime dependencies).
 - [`.github/workflows/`](.github/workflows): the reusable workflows `pr-check.yml`, `release-pr.yml` (the release bot), `release.yml` and `image-pr-build.yml`.
-- [`AGENTS.md`](AGENTS.md): the rules for writing pull requests and handling releases, for agents and people. This README is the reference for setting SkyBot up.
+- [`AGENTS.md`](AGENTS.md): the rules for writing pull requests and handling releases, for agents and people. This README is the reference for setting it up.
 
 ## The flow
 
@@ -54,7 +54,7 @@ How to title a pull request, which label to give it, the sections and lines of i
 
 A line ends with its references, each in brackets and a link: the issues, the advisories, then always the pull request as a bare number; the thanks follow when there is someone to thank. `- **self-hosting**: Cap the storage (Issue [#88](…)) ([#118](…)) Thanks @MicLieg`, `- **account**: Check the redirect ([GHSA-…](…)) ([#162](…)) Thanks @a, @b`, `- **packs**: Add flags ([#119](…))`. Several issues read `(Issues #12, #15)`. Every line of a `## Changelog` section gets the same references.
 
-The credits of an advisory are read when the release is published. A published advisory is readable with the workflow token. A draft is readable only with a token that may read security advisories, such as the release bot's (`bot-app-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one, the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead.
+The credits of an advisory are read when the release is published. A published advisory is readable with the workflow token. A draft is readable only with a token that may read security advisories, such as the release bot's (`bot-client-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one, the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead.
 
 ## Versions and titles
 
@@ -98,7 +98,7 @@ Every key is optional; the shared defaults are in [`release-tool/defaults.json`]
 | `categories` | Replaces the shared categories completely. Rarely needed. |
 | `releasePrepareBranch` | The branch of the bot's preparation pull request, `skyfay/release-next` unless set. |
 
-Create the labels (`changelog: …` and `release: …`) once with `node <SkyBot>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
+Create the labels (`changelog: …` and `release: …`) once with `node <Workflows>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
 
 ### The release bot
 
@@ -106,8 +106,8 @@ The bot is a GitHub App owned by the account of the repositories (Skyfay's is *S
 
 1. Create the app (Settings > Developer settings > GitHub Apps), without a webhook, with these repository permissions: **Contents** read and write, **Pull requests** read and write, **Issues** read and write, **Workflows** read and write (the preparation branch follows `dev`, which may change workflow files), **Repository security advisories** read (the credits of draft advisories), Metadata read. Generate a private key.
 2. Install it on each repository that uses the flow.
-3. In each repository, set the variable `RELEASE_BOT_APP_ID` (the app id) and the secret `RELEASE_BOT_PRIVATE_KEY` (the whole `.pem` file).
-4. Call `release-pr.yml` as below and pass `bot-app-id` and `bot-private-key` to `release.yml` for the comments. Actions > Release bot > Run workflow with dry run checks the installation and permissions and prints what the bot would do.
+3. In each repository, set the variable `RELEASE_BOT_CLIENT_ID` (the app's client ID, on its settings page) and the secret `RELEASE_BOT_PRIVATE_KEY` (the whole `.pem` file). The older `app-id`/`bot-app-id` inputs with a variable `RELEASE_BOT_APP_ID` still work, but `actions/create-github-app-token` deprecates them.
+4. Call `release-pr.yml` as below and pass `bot-client-id` and `bot-private-key` to `release.yml` for the comments. Actions > Release bot > Run workflow with dry run checks the installation and permissions and prints what the bot would do.
 
 Rules the bot keeps:
 
@@ -132,10 +132,10 @@ permissions:
 jobs:
   changelog:
     name: Changelog
-    uses: Skyfay/SkyBot/.github/workflows/pr-check.yml@v1
+    uses: Skyfay/Workflows/.github/workflows/pr-check.yml@v1
 ```
 
-**The release runs the repository's own checks first.** Every repository calls its own check workflows (lint, types, tests, build, end-to-end tests) as jobs of its release workflow, and the SkyBot release job `needs` them. So every release is checked again on exactly the commit that is released, and no image is built and no release is published unless the checks pass. The check workflows get `workflow_call` as an extra trigger for this. End-to-end tests then need no run of their own after a push to `main`.
+**The release runs the repository's own checks first.** Every repository calls its own check workflows (lint, types, tests, build, end-to-end tests) as jobs of its release workflow, and the Skyfay Workflows release job `needs` them. So every release is checked again on exactly the commit that is released, and no image is built and no release is published unless the checks pass. The check workflows get `workflow_call` as an extra trigger for this. End-to-end tests then need no run of their own after a push to `main`.
 
 ```yaml
 # .github/workflows/release-bot.yml
@@ -155,9 +155,9 @@ jobs:
     name: Release bot
     # On pull requests only for the `release: …` labels of the preparation pull request.
     if: github.event_name != 'pull_request' || (github.head_ref == 'skyfay/release-next' && startsWith(github.event.label.name, 'release:'))
-    uses: Skyfay/SkyBot/.github/workflows/release-pr.yml@v1
+    uses: Skyfay/Workflows/.github/workflows/release-pr.yml@v1
     with:
-      app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+      client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
     secrets:
       app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
@@ -193,13 +193,13 @@ jobs:
   release:
     name: Release
     needs: [validate, e2e]
-    uses: Skyfay/SkyBot/.github/workflows/release.yml@v1
+    uses: Skyfay/Workflows/.github/workflows/release.yml@v1
     with:
       images: '[{"name": "myapp", "health": "/api/health", "port": 3000, "env": {"APP_URL": "http://localhost:3000"}, "random-env": ["SECRET"]}]'
       dockerhub-username: ${{ vars.DOCKERHUB_USERNAME }}
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
       tag: ${{ inputs.tag }}
-      bot-app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+      bot-client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
     secrets:
       dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       bot-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
@@ -210,14 +210,14 @@ jobs:
 jobs:
   image:
     name: Image
-    uses: Skyfay/SkyBot/.github/workflows/image-pr-build.yml@v1
+    uses: Skyfay/Workflows/.github/workflows/image-pr-build.yml@v1
     with:
       images: '[{"name": "myapp", "health": "/api/health", "port": 3000}]'
 ```
 
-**`release.yml` inputs:** `images` (below; `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none; not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing; the notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `bot-app-id` (the release bot: comments after the release, credits of draft advisories), `tool-ref`. Secrets: `dockerhub-token`, `bot-private-key` (with `bot-app-id`), `advisory-token` (optional, see the advisory line above). Secrets are passed explicitly, never with `secrets: inherit`.
+**`release.yml` inputs:** `images` (below; `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none; not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing; the notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `bot-client-id` (the release bot's client ID; or the deprecated `bot-app-id`; the release bot: comments after the release, credits of draft advisories), `tool-ref`. Secrets: `dockerhub-token`, `bot-private-key` (with `bot-client-id`), `advisory-token` (optional, see the advisory line above). Secrets are passed explicitly, never with `secrets: inherit`.
 
-**`release-pr.yml` inputs:** `app-id` (required), `dry-run` (check the app's installation and permissions, warn instead of failing, and print what the bot would do), `tool-ref`. Secret: `app-private-key`.
+**`release-pr.yml` inputs:** `client-id` (the app's client ID; or the deprecated `app-id`), `dry-run` (check the app's installation and permissions, warn instead of failing, and print what the bot would do), `tool-ref`. Secret: `app-private-key`.
 
 **An image** is an object with `name` (the repository on GHCR, `ghcr.io/<owner>/<name>`, and on Docker Hub), `context` (default `.`), `dockerfile`, `build-args` (lines `KEY=value`; `VERSION=<tag>` is always passed), `description` and `license` (OCI labels), and its smoke test: `health` (a path on `port`, default 3000, or a full URL; must answer within `timeout` seconds, default 60) with `env` (variables) and `random-env` (names set to random values), or `smoke` (a shell command that tests `$IMAGE_REF` itself). `readme` overrides `dockerhub-readme` for the image.
 
@@ -225,7 +225,7 @@ jobs:
 
 ### Local commands
 
-The tool runs in the repository being released (its working directory) and needs `gh` logged in for the pull requests. A repository runs it through a small script that checks out SkyBot at the ref its release workflow names (SkyLearn: `scripts/release.mjs`), with `release:preview` as `prepare` and `release:prepare` as `prepare --write`.
+The tool runs in the repository being released (its working directory) and needs `gh` logged in for the pull requests. A repository runs it through a small script that checks out Skyfay Workflows at the ref its release workflow names (SkyLearn: `scripts/release.ts`), with `release:preview` as `prepare` and `release:prepare` as `prepare --write`.
 
 ```bash
 node release-tool/src/cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write]
@@ -234,20 +234,20 @@ node release-tool/src/cli.ts check-pr
 node release-tool/src/cli.ts labels
 node release-tool/src/cli.ts release-pr [--dry-run]                    # the bot, in GitHub Actions
 node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]  # the comments after a release
-node release-tool/src/cli.ts bot-check                                 # APP_ID and PRIVATE_KEY: the app's installation and permissions
+node release-tool/src/cli.ts bot-check                                 # APP_ID (client ID or app id) and PRIVATE_KEY: the app's installation and permissions
 ```
 
 ## For AI agents
 
-The rules for pull requests and releases in a repository that uses SkyBot are in [AGENTS.md](AGENTS.md). A repository's own `CLAUDE.md` links there and lists only its own scopes, labels and checks.
+The rules for pull requests and releases in a repository that uses Skyfay Workflows are in [AGENTS.md](AGENTS.md). A repository's own `CLAUDE.md` links there and lists only its own scopes, labels and checks.
 
-## Developing SkyBot
+## Developing this repository
 
 ```bash
 cd release-tool && pnpm install && pnpm test && pnpm typecheck
 ```
 
-`src/notes.ts`, `src/version.ts`, `src/config.ts`, `src/bot.ts` and `src/images.ts` are pure and tested in `test/`; `src/cli.ts` and `src/images-cli.ts` talk to git, GitHub and Docker. The `Self-test` workflow runs the tests and the image workflow against a fixture image on every pull request. Release SkyBot by pointing the `v1` tag at a tested commit of `main`; a change that breaks the inputs of a workflow needs `v2`.
+`src/notes.ts`, `src/version.ts`, `src/config.ts`, `src/bot.ts` and `src/images.ts` are pure and tested in `test/`; `src/cli.ts` and `src/images-cli.ts` talk to git, GitHub and Docker. The `Self-test` workflow runs the tests and the image workflow against a fixture image on every pull request. Release Skyfay Workflows by pointing the `v1` tag at a tested commit of `main`; a change that breaks the inputs of a workflow needs `v2`.
 
 ## Not built yet
 
