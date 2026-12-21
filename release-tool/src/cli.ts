@@ -47,6 +47,7 @@ import {
   pullRequestOfMerge,
   releaseTitle,
   renderBody,
+  tagMessage,
   renderInitialBody,
   sections,
   subtitleFromPullRequestTitle,
@@ -197,7 +198,8 @@ function currentVersion(): string {
   return readVersion(fs.readFileSync(path.join(root, pathOf(file)), "utf8"), file)
 }
 
-type Notes = { version: string; title: string; body: string; autoTitle: string; subtitle: string | null; prs: PullRequest[]; since: string | null }
+/** `subtitle` is the one the release gets (named or automatic), `autoSubtitle` the automatic one. */
+type Notes = { version: string; title: string; body: string; subtitle: string | null; autoSubtitle: string | null; prs: PullRequest[]; since: string | null }
 
 /**
  * The notes of `version` from the pull requests merged after `since` up to `head`. Without `since`
@@ -206,8 +208,7 @@ type Notes = { version: string; title: string; body: string; autoTitle: string; 
 function notesFor(repo: string, version: string, since: string | null, head: string, subtitle: string | null): Notes {
   if (!since && config.initialRelease) {
     const overview = fs.readFileSync(path.join(root, config.initialRelease), "utf8")
-    const title = releaseTitle(version, subtitle)
-    return { version, title, autoTitle: releaseTitle(version, null), subtitle: null, body: renderInitialBody(overview, version, config), prs: [], since }
+    return { version, title: releaseTitle(version), subtitle, autoSubtitle: null, body: renderInitialBody(overview, version, config, subtitle), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
@@ -218,10 +219,10 @@ function notesFor(repo: string, version: string, since: string | null, head: str
   const auto = autoSubtitle(list, config)
   return {
     version,
-    title: releaseTitle(version, subtitle ?? auto),
-    autoTitle: releaseTitle(version, auto),
-    subtitle: auto,
-    body: renderBody(list, notices(prs, config), version, config),
+    title: releaseTitle(version),
+    subtitle: subtitle ?? auto,
+    autoSubtitle: auto,
+    body: renderBody(list, notices(prs, config), version, config, subtitle ?? auto),
     prs,
     since,
   }
@@ -267,8 +268,8 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
-  summary(`Title: ${notes.autoTitle}`)
-  summary("Release pull request title: `Release` for this title, or `Release - <subtitle>` for your own (no version needed).")
+  summary(`Title: ${notes.title}, subtitle on top of the notes: ${notes.autoSubtitle ?? "none"}`)
+  summary("Release pull request title: `Release` for this subtitle, or `Release - <subtitle>` for your own (no version needed).")
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -326,8 +327,9 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, "notes.md"), notes.body)
   fs.writeFileSync(path.join(dir, "title.txt"), `${notes.title}\n`)
+  fs.writeFileSync(path.join(dir, "tag-message.txt"), `${tagMessage(version, notes.subtitle)}\n`)
   fs.writeFileSync(path.join(dir, "docker-tags.txt"), `${docker.join("\n")}\n`)
-  summary(`## ${notes.title}\n\n${notes.body}`)
+  summary(`# ${notes.title}\n\n${notes.body}`)
   output({
     release: "true",
     tag,
@@ -345,7 +347,6 @@ function checkPr(): void {
   const pr = { title: api.title, body: api.body ?? "", labels: api.labels.map((l) => l.name), author: authorOf(api.user) }
   if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title)
   if ([config.devBranch, config.releaseBranch].includes(api.head.ref)) return console.log("Sync pull request: no label or title rules.")
-  if (isBot(pr.author) && !labelProblem(pr, config)) return console.log("Pull request of a bot: it counts as internal.")
   const problems = [labelProblem(pr, config), titleProblem(pr, config)].filter(Boolean)
   for (const problem of problems) console.error(`::error::${problem}`)
   if (problems.length) process.exit(1)
@@ -363,7 +364,7 @@ function checkReleasePr(title: string): void {
   if (named && named !== version) fail(`The title names ${named}, but the version is ${version}. Leave the version out (\`Release - <subtitle>\`) or write ${version}.`)
   const subtitle = subtitleFromPullRequestTitle(title)
   summary(`Release pull request for v${version}.`)
-  summary(subtitle ? `Title of the release: ${releaseTitle(version, subtitle)}` : `Title of the release: the automatic one (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
+  summary(subtitle ? `Release ${releaseTitle(version)} with the subtitle: ${subtitle}` : `Release ${releaseTitle(version)} with the automatic subtitle (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
 }
 
 // ── Release bot ─────────────────────────────────────────────
@@ -461,7 +462,7 @@ function releasePr(dryRun: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   const title = config.scopes.length || config.internalScopes.some((s) => s.id === "release") ? `release: Prepare v${version}` : `Prepare v${version}`
-  const body = prepareBody(version, notes.autoTitle, notes.body, config)
+  const body = prepareBody(version, notes.title, notes.body, config)
 
   // The branch is one commit of the bot on top of dev; rebuilt when dev moved or the version changed.
   const current = branchSha && run("git", ["rev-list", "--count", `origin/${dev}..origin/${branch}`]) === "1" && run("git", ["rev-parse", `origin/${branch}^`]) === devSha

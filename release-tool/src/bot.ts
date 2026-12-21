@@ -85,7 +85,7 @@ export function prepareBody(version: string, title: string, notes: string, confi
     `- **Another version:** add \`${p}major\`, \`${p}minor\` or \`${p}patch\` to this pull request${config.prerelease ? `, or \`${p}beta\` for a prerelease` : ""}.`,
     "- **The title** of the release comes from the release pull request into main (`Release - <subtitle>`).",
     "",
-    `## Preview: ${title}`,
+    `# Preview of ${title}`,
     "",
     quietMentions(notes).trim(),
     "",

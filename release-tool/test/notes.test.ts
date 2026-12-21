@@ -17,6 +17,7 @@ import {
   pullRequestOfMerge,
   releaseTitle,
   renderBody,
+  tagMessage,
   renderInitialBody,
   reportedBy,
   sectionOf,
@@ -57,10 +58,18 @@ describe("labels", () => {
     expect(labelProblem({ labels: ["changelog: content"], author: "a", body: null }, config)).toBeNull()
   })
 
-  it("counts a bot's pull request without a label as internal", () => {
-    expect(sectionOf({ labels: [], author: "dependabot[bot]" }, config)).toBe("hidden")
-    expect(labelProblem({ labels: [], author: "dependabot[bot]", body: null }, config)).toBeNull()
+  it("needs a label on a bot's pull request too", () => {
+    expect(sectionOf({ labels: [], author: "dependabot[bot]" }, config)).toBe("unlabeled")
+    expect(labelProblem({ labels: [], author: "dependabot[bot]", body: null }, config)).toContain("Add one changelog label")
     expect(sectionOf({ labels: ["changelog: security"], author: "dependabot[bot]" }, config)).toMatchObject({ id: "security" })
+  })
+
+  it("lets dependency updates use the scope deps, and only them", () => {
+    const deps = ["changelog: dependencies"]
+    expect(titleProblem({ title: "deps: Update dependencies", labels: deps, author: "a" }, config)).toBeNull()
+    expect(titleProblem({ title: "deps: Update dependencies", labels: ["changelog: fix"], author: "a" }, config)).toContain("Unknown scope")
+    expect(titleProblem({ title: "deps: Update dependencies", labels: deps, author: "a" }, { ...config, scopes: [] })).toBeNull()
+    expect(sectionOf({ labels: deps, author: "a" }, config)).toMatchObject({ id: "dependencies", bump: "patch" })
   })
 
   it("asks a breaking change for its section, under any of the three names", () => {
@@ -102,12 +111,16 @@ describe("sections and bump", () => {
     pr(5, "Release v1.1.0", [], { headRef: "dev", baseRef: "main" }),
     pr(6, "account: Harden sign-in", ["security", "fix"]),
     pr(7, "packs: Add moons", ["content"]),
-    pr(8, "deps: Bump vitest", [], { author: "dependabot[bot]" }),
+    pr(8, "deps: Bump vitest", ["internal"], { author: "dependabot[bot]" }),
+    pr(9, "deps: Update dependencies", ["dependencies"]),
+    pr(10, "account: Sign in with a passkey only", ["changed"]),
+    pr(11, "admin: Drop the CSV export", ["removed"]),
   ]
 
   it("orders sections by the config with the extras in place, hides internal, bot and release pull requests", () => {
     const list = sections(prs, config, repo, "Skyfay")
-    expect(list.map((s) => s.title)).toEqual(["🔒 Security", "✨ Features", "📚 Content", "🐛 Bug Fixes", "Other Changes"])
+    expect(list.map((s) => s.title)).toEqual(["🔒 Security", "✨ Features", "📚 Content", "🔄 Changed", "🗑 Removed", "🐛 Bug Fixes", "📦 Dependencies", "Other Changes"])
+    expect(list.find((s) => s.id === "dependencies")?.entries).toEqual([`- Update dependencies ${link(9)}`])
     expect(list.flatMap((s) => s.entries).join("\n")).not.toMatch(/Tidy CI|Release|vitest/)
   })
 
@@ -240,6 +253,14 @@ describe("release body", () => {
     expect(dockerSection("1.0.0", null)).toBeNull()
   })
 
+  it("starts with the subtitle as a heading", () => {
+    const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
+    const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "Flags and more")
+    expect(body).toBe(["## Flags and more", "", "> ⚠️ **Before updating:** Back up.", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(renderBody([], [], "1.0.1", { ...config, docker: null }, null)).toBe("Maintenance release without user-facing changes.\n")
+    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello")).toBe("## Hello\n\nFirst version.\n")
+  })
+
   it("says so when nothing is listed and there is no image", () => {
     expect(renderBody([], [], "1.0.1", { ...config, docker: null })).toBe("Maintenance release without user-facing changes.\n")
   })
@@ -250,18 +271,27 @@ describe("release body", () => {
   })
 })
 
+describe("tag message", () => {
+  it("is the tag with the subtitle", () => {
+    expect(tagMessage("1.1.0", "New topics, US and Austrian states, constellations")).toBe("v1.1.0 - New topics, US and Austrian states, constellations")
+    expect(tagMessage("1.1.1", null)).toBe("v1.1.1")
+    expect(tagMessage("5.0.0-beta.1", null)).toBe("v5.0.0-beta.1 - Beta of v5.0.0")
+    expect(tagMessage("5.0.0-beta.2", "Pairing")).toBe("v5.0.0-beta.2 - Pairing")
+  })
+})
+
 describe("release title", () => {
   const features = (...titles: string[]) => sections(titles.map((t, i) => pr(i + 1, t, ["feature"])), config, repo, "Skyfay")
 
   it("is the version alone without features", () => {
     expect(autoSubtitle(sections([pr(1, "learning: Fix it", ["fix"])], config, repo, "Skyfay"), config)).toBeNull()
-    expect(releaseTitle("1.2.0", null)).toBe("v1.2.0")
+    expect(releaseTitle("1.2.0")).toBe("v1.2.0")
   })
 
   it("takes up to three feature titles without their scope, in the order of the notes", () => {
     expect(autoSubtitle(features("account: Device pairing", "learning: Instant branding"), config)).toBe("Instant branding, Device pairing")
     expect(autoSubtitle(features("stats: Gems", "learning: Forecast", "packs: Moons", "packs: Stars"), config)).toBe("Forecast, Moons, Stars and more")
-    expect(releaseTitle("1.2.0", "Device pairing")).toBe("v1.2.0 - Device pairing")
+    expect(releaseTitle("v1.2.0")).toBe("v1.2.0")
   })
 
   it("skips long titles instead of cutting them, and says when some are left out", () => {

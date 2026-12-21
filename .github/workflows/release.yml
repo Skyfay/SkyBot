@@ -7,7 +7,8 @@
 #   3. pushes the platform images to GHCR and combines them into the release tags on GHCR and
 #      Docker Hub (`vX.Y.Z`, `latest`, `vX`; a prerelease `vX.Y.Z-beta.N` and `beta` only),
 #   4. pushes the README to Docker Hub,
-#   5. and only then publishes the GitHub release, which creates the tag on the built commit,
+#   5. and only then publishes the GitHub release `vX.Y.Z` on an annotated tag of the built commit
+#      (message `vX.Y.Z - <subtitle>`), the subtitle as the heading on top of its notes,
 #   6. and with the release bot (bot-app-id) comments "Released in vX.Y.Z" on its pull requests
 #      and the issues they close.
 #
@@ -351,7 +352,17 @@ jobs:
           for id in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
             gh api -X DELETE "repos/$GH_REPO/releases/$id"
           done
-          flags=(--target "$GITHUB_SHA" --title "$(head -n 1 .release/title.txt)" --notes-file .release/notes.md)
+          # An annotated tag `vX.Y.Z - <subtitle>` on the built commit, then the release on it. A tag
+          # left by an earlier attempt of this run is reused when it points at the same commit.
+          existing=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+            if [ "$commit" != "$GITHUB_SHA" ]; then echo "::error::The tag $TAG exists already on $commit, not on $GITHUB_SHA."; exit 1; fi
+          else
+            object=$(gh api -X POST "repos/$GH_REPO/git/tags" -f tag="$TAG" -f message="$(cat .release/tag-message.txt)" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$object" > /dev/null
+          fi
+          flags=(--verify-tag --title "$(head -n 1 .release/title.txt)" --notes-file .release/notes.md)
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false); else flags+=(--latest); fi
           shopt -s nullglob
           assets=(.assets/*)

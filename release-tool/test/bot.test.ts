@@ -96,11 +96,11 @@ describe("texts", () => {
     expect(quietMentions("mail me at a@b.ch, see `@kept`")).toBe("mail me at a@b.ch, see `@kept`")
   })
   it("writes the preparation pull request with the notes", () => {
-    const body = prepareBody("1.2.0", "v1.2.0 - Pairing", "### ✨ Features\n\n- Pairing Thanks @someone\n", config)
+    const body = prepareBody("1.2.0", "v1.2.0", "## Pairing\n\n### ✨ Features\n\n- Pairing Thanks @someone\n", config)
     expect(body).toContain("**1.2.0**")
     expect(body).toContain("`release: major`")
     expect(body).toContain("`release: beta`")
-    expect(body).toContain("## Preview: v1.2.0 - Pairing")
+    expect(body).toContain("# Preview of v1.2.0\n\n## Pairing\n")
     expect(body).toContain("Thanks `@someone`")
   })
   it("marks its comments", () => {

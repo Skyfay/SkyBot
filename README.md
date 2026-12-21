@@ -9,7 +9,7 @@ The shared release flow of the Skyfay repositories: one way to label pull reques
 
 1. **Every pull request** into `dev` gets exactly one changelog label and a title that can stand in the release notes. The `pr-check` workflow refuses it otherwise.
 2. **The release bot** keeps a release preparation pull request (`skyfay/release-next` → `dev`) up to date after every merge into `dev`: it sets the version of the next release in the version files and previews the notes in its description. A `release: major`, `release: minor` or `release: patch` label on it chooses another version, `release: beta` a prerelease.
-3. **Merging the preparation pull request** makes the bot open the release pull request (`dev` → `main`), titled `Release - <subtitle>` with an automatic subtitle. Change the part after the dash to choose the release title, or leave just `Release` for the automatic one. Nobody types the version: it comes from the version files. Its check fails while the version is not above the last tag.
+3. **Merging the preparation pull request** makes the bot open the release pull request (`dev` → `main`), titled `Release - <subtitle>` with an automatic subtitle. Change the part after the dash to choose the subtitle of the release, or leave just `Release` for the automatic one. Nobody types the version: it comes from the version files. Its check fails while the version is not above the last tag.
 4. **Merging it** runs `release.yml` on `main`: notes and title from the pull requests merged since the last tag, images built and smoke-tested per platform, pushed and tagged, and only then the GitHub release with its tag. The bot then comments "Released in vX.Y.Z" on every pull request of the release and on the issues they close. If a step fails, nothing is published; fix the cause and re-run the failed jobs.
 
 Without the bot (or to look ahead), `pnpm release:preview` prints the next version, the title and the notes, and `pnpm release:prepare` writes the version into the version files for a pull request into `dev`.
@@ -22,33 +22,39 @@ GitHub Releases are the only changelog. No file in the repository holds release 
 
 Each pull request gets exactly one label. All of them start with `changelog: `, so labels for issues never count.
 
-| Label | Section in the notes | Version step |
-| :--- | :--- | :--- |
-| `changelog: breaking` | ⚠️ Breaking Changes | minor |
-| `changelog: security` | 🔒 Security | patch |
-| `changelog: feature` | ✨ Features | minor |
-| `changelog: improvement` | 🚀 Improvements | minor |
-| `changelog: fix` | 🐛 Bug Fixes | patch |
-| `changelog: performance` | ⚡ Performance | patch |
-| `changelog: translations` | 🌐 Translations | patch |
-| `changelog: docs` | 📝 Documentation | patch |
-| `changelog: internal` | not listed | none |
+| Label | Section in the notes | Version step | SkyLearn | SkySend | DBackup | SkyPing | SkyChess |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `changelog: breaking` | ⚠️ Breaking Changes | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: security` | 🔒 Security | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: feature` | ✨ Features | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: improvement` | 🚀 Improvements | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: content` | 📚 Content | minor | ✓ | | | | |
+| `changelog: design` | 🎨 Design | minor | ✓ | | | | |
+| `changelog: changed` | 🔄 Changed | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: removed` | 🗑 Removed | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: fix` | 🐛 Bug Fixes | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: performance` | ⚡ Performance | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: translations` | 🌐 Translations | patch | ✓ | ✓ | | ✓ | ✓ |
+| `changelog: docs` | 📝 Documentation | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: dependencies` | 📦 Dependencies | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: internal` | not listed | none | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- A repository can add categories (SkyLearn has `changelog: content` and `changelog: design`), see the configuration below.
-- `changelog: internal` is for CI, tests, refactoring, dependency updates and follow-ups to unreleased work. Pull requests of bots (Dependabot, Renovate) without a label count as internal.
-- With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch.
+- `content` and `design` are SkyLearn's own (`extraCategories` in its `.github/release.json`); the rest are shared. `translations` is for the repositories whose app is translated: DBackup's app has one language (only its website is translated), so it does not use the label.
+- `changed` is for existing behaviour that works differently now, `removed` for a feature or option that is gone (with `## Breaking changes` and `changelog: breaking` instead when operators must act).
+- `changelog: internal` is for CI, tests, tooling, refactoring and follow-ups to unreleased work.
+- With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch. Pull requests of bots need a label like everyone else's.
 - The largest step of the listed pull requests sets the next version. **A breaking change is a minor step:** a major version is only ever chosen by hand.
 
 ### Dependency updates
 
-Dependency updates are `changelog: internal` with the scope `deps` and stay out of the release notes. Pull requests of Dependabot and other bots count as internal without a label, so they pass the check as they are; a repository can also give them the label in `.github/dependabot.yml` (`labels: ["changelog: internal"]`). Two exceptions:
+Dependencies are updated together, about once a month, in one pull request labelled `changelog: dependencies` and titled `deps: Update dependencies` (the scope `deps` belongs to this label only and is not repeated in the line). It is a normal line under 📦 Dependencies and a patch step. Two exceptions:
 
 - An update that fixes a security vulnerability gets `changelog: security`, a user-facing scope and the advisory in the title, like `self-hosting: Update sharp to fix CVE-2026-1234`.
 - An update operators notice (a new Node version in the Docker image, a raised minimum version of a database or runtime) gets `changelog: improvement`, or `changelog: breaking` with a `## Breaking changes` section when operators must act.
 
 ### Title
 
-The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `deps`, `repo`, `refactor`) without `changelog: internal`, a lower-case text, a tag in brackets and a full stop at the end. There is no length limit. Without scopes it refuses a type prefix like `feat:`.
+The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `repo`, `refactor`) without `changelog: internal`, `deps` without `changelog: dependencies`, a lower-case text, a tag in brackets and a full stop at the end. There is no length limit. Without scopes it refuses a type prefix like `feat:`.
 
 ### Sections of the description
 
@@ -78,7 +84,7 @@ A line ends with the issue it closes, then the thanks with the pull request: `- 
 
 - The bot and `pnpm release:prepare` (or `auto`) take the step the labels ask for. On the preparation pull request the labels `release: patch`, `release: minor` and `release: major` overrule it (the largest one wins); locally `patch`, `minor`, `major` or an exact version like `2.0.0` do.
 - `release: beta` on the preparation pull request, or `--beta` locally, makes it the next prerelease of that version, `X.Y.Z-beta.N`, counted from the existing tags (only when `prerelease` is on). A prerelease is marked as such on GitHub, its notes list the pull requests since the tag before it, and its images get `:vX.Y.Z-beta.N` and `:beta`, never `:latest` or `:vX`.
-- The release title is `vX.Y.Z - <subtitle>`. The version always comes from the version files. The subtitle comes from the title of the merged release pull request: `Release - Device pairing, instant branding` (also `Release: …` or `Release …`). A version in that title is optional (`Release v1.4.0 - …`); when there is one, it must match the version files or the check fails. A title that names no subtitle (`Release`, or one that does not start with `Release`, like `Dev`) takes the automatic subtitle: the feature titles of the release without their scope, only those of at most 40 characters (longer ones are skipped, never cut), at most three and at most 60 characters in all, with "and more" when some are left out. The same pull requests always give the same title. Without a short enough feature title the release is titled `vX.Y.Z` alone. `pnpm release:preview` prints the automatic title.
+- A release is named `vX.Y.Z`, always, and its tag is an annotated tag with the message `vX.Y.Z - <subtitle>`. The subtitle is the `## <subtitle>` heading on top of the notes. The version always comes from the version files. The subtitle comes from the title of the merged release pull request: `Release - Device pairing, instant branding` (also `Release: …` or `Release …`). A version in that title is optional (`Release v1.4.0 - …`); when there is one, it must match the version files or the check fails. A title that names no subtitle (`Release`, or one that does not start with `Release`, like `Dev`) takes the automatic subtitle: the feature titles of the release without their scope, only those of at most 40 characters (longer ones are skipped, never cut), at most three and at most 60 characters in all, with "and more" when some are left out. The same pull requests always give the same subtitle. Without a short enough feature title there is no heading, and the tag message is `vX.Y.Z` alone (`vX.Y.Z-beta.N - Beta of vX.Y.Z` for a prerelease). `pnpm release:preview` prints the automatic subtitle.
 - The first release of a repository (no tag yet) takes the overview from the file `initialRelease` names, when there is one.
 
 ## Using it in a repository
@@ -261,11 +267,11 @@ node release-tool/src/cli.ts bot-check                                 # APP_ID 
 
 - Open every pull request into `dev` with exactly one `changelog: …` label and a title `<scope>: <Text>` (scopes in the repository's `.github/release.json`), written as the change a user notices. Use `changelog: internal` for CI, tests, tooling, refactoring and follow-ups to unreleased work.
 - A `changelog: breaking` pull request needs a `## Breaking changes` section that says what breaks and what to do.
-- Dependency updates are `changelog: internal` with the scope `deps`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
+- Dependency updates go in one pull request `deps: Update dependencies` with `changelog: dependencies`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
 - Never tag, never create or edit a GitHub release, never write release notes or a changelog file by hand. Releases are published by `release.yml` after the release pull request is merged.
 - With the release bot, never set the version yourself: the bot's preparation pull request (`skyfay/release-next`) does it, and merging that opens the release pull request into `main`. Add `release: major` to it only when the owner asks for a major version. Never commit to `skyfay/release-next`.
 - Without the bot, to prepare a release, run `pnpm release:preview`, then `pnpm release:prepare` on `dev` and commit the version files in a pull request into `dev`. Choose `major` only when the owner asks for it.
-- When asked to open the release pull request (`dev` → `main`) yourself: check the version with `pnpm release:preview` (the version files on `dev` must already be above the last tag), title it `Release vX.Y.Z - <subtitle>` with the version of the version files, or `Release - <subtitle>`. The subtitle is short (at most about 50 characters), in English and names the main changes users notice, taken from the preview's notes. Leave the description empty apart from a line that the notes are generated on merge. Never merge it: merging publishes the release.
+- When asked to open the release pull request (`dev` → `main`) yourself: check the version with `pnpm release:preview` (the version files on `dev` must already be above the last tag), title it `Release - <subtitle>` (or `Release vX.Y.Z - <subtitle>` with the version of the version files). The subtitle is short (at most about 50 characters), in English and names the main changes users notice, taken from the preview's notes. Leave the description empty apart from a line that the notes are generated on merge. Never merge it: merging publishes the release. The release is always named `vX.Y.Z`; the subtitle becomes the heading on top of its notes and the message of its annotated tag. Never rename a release or retag by hand.
 
 ## Developing SkyBot
 
