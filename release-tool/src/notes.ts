@@ -302,48 +302,53 @@ export function renderInitialBody(overview: string, version: string, config: Con
   return `${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
 }
 
-/** Cuts a text at a word boundary to at most `max` characters, with an ellipsis when it was cut. */
-function cut(text: string, max: number): string {
-  if (text.length <= max) return text
-  const head = text.slice(0, max - 1)
-  const space = head.lastIndexOf(" ")
-  return `${(space > max / 2 ? head.slice(0, space) : head).replace(/[\s,;:–-]+$/, "")}…`
-}
-
 /**
  * The automatic subtitle of a release: the texts of its feature titles (without scope) in the
- * order of the notes, at most `subtitle.features` of them. When they do not fit in
- * `subtitle.maxLength`, the first one and "and more". Null without features.
+ * order of the notes. Only titles of at most `subtitle.titleLength` characters are used, never cut;
+ * at most `subtitle.features` of them, as many as fit in `subtitle.maxLength` with " and more" when
+ * some are left out. Null without a short enough feature title.
  */
 export function autoSubtitle(list: NotesSection[], config: Config): string | null {
   const features = list.find((s) => s.id === "feature")?.prs ?? []
   const texts = features.map((pr) => splitTitle(pr.title, config).text.replace(/[.\s]+$/, ""))
-  if (!texts.length) return null
-  const { features: count, maxLength } = config.subtitle
-  const picked = texts.slice(0, Math.max(1, count))
-  const more = texts.length > picked.length
-  const all = picked.join(", ") + (more ? " and more" : "")
-  if (all.length <= maxLength) return all
-  if (texts.length === 1) return cut(texts[0], maxLength)
-  const suffix = " and more"
-  return cut(texts[0], maxLength - suffix.length) + suffix
+  const { features: count, maxLength, titleLength } = config.subtitle
+  const short = texts.filter((t) => t.length <= titleLength)
+  const picked: string[] = []
+  for (const text of short) {
+    if (picked.length >= count) break
+    const next = [...picked, text]
+    const more = texts.length > next.length ? " and more" : ""
+    if (next.join(", ").length + more.length > maxLength) break
+    picked.push(text)
+  }
+  if (!picked.length) return null
+  return picked.join(", ") + (texts.length > picked.length ? " and more" : "")
 }
 
-const RELEASE_TITLE = /^(?:release\s+)?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*(?:[-–—:]\s*(.*))?$/i
-
 /**
- * The subtitle written into the title of a release pull request: `Release v1.2.0 - Device pairing`
- * or `v1.2.0 - Device pairing`. Null when the title names no subtitle (`Release v1.2.0`, `Release`).
+ * What the title of a release pull request names: `Release - Device pairing`, `Release: Device
+ * pairing`, `Release Device pairing` or with a version, `Release v1.2.0 - Device pairing`,
+ * `v1.2.0 - Device pairing`. The version is optional (the version file decides it); a title that
+ * does not start with `Release` or a version (`Dev`), and plain `Release`, name nothing.
  */
+export function parseReleasePullRequestTitle(title: string): { version: string | null; subtitle: string | null } {
+  const t = title.trim()
+  const release = /^release\b[\s:\u2013\u2014-]*(.*)$/i.exec(t)
+  if (!release && !/^v?\d+\.\d+\.\d+/.test(t)) return { version: null, subtitle: null }
+  const rest = release ? release[1] : t
+  const versioned = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+(?:-[0-9A-Za-z.]+)*)?)(?![\w.])[\s:\u2013\u2014-]*(.*)$/.exec(rest)
+  if (versioned) return { version: versioned[1], subtitle: versioned[2].trim() || null }
+  return { version: null, subtitle: rest.trim() || null }
+}
+
+/** The subtitle a release pull request's title names, or null. */
 export function subtitleFromPullRequestTitle(title: string): string | null {
-  const m = RELEASE_TITLE.exec(title.trim())
-  const sub = m?.[2]?.trim()
-  return sub ? sub : null
+  return parseReleasePullRequestTitle(title).subtitle
 }
 
 /** The version a release pull request's title names, or null. */
 export function versionFromPullRequestTitle(title: string): string | null {
-  return RELEASE_TITLE.exec(title.trim())?.[1] ?? null
+  return parseReleasePullRequestTitle(title).version
 }
 
 /** The title of a release: `vX.Y.Z - <subtitle>`, or only the version without one. */

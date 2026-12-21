@@ -11,6 +11,7 @@ import {
   loginFromEmail,
   mergedPullRequests,
   notices,
+  parseReleasePullRequestTitle,
   pullRequestOfMerge,
   releaseTitle,
   renderBody,
@@ -261,12 +262,14 @@ describe("release title", () => {
     expect(releaseTitle("1.2.0", "Device pairing")).toBe("v1.2.0 - Device pairing")
   })
 
-  it("shortens to the first one and more when they are too long", () => {
-    const sub = autoSubtitle(features("learning: Show the due forecast on the overview", "packs: Add the times tables up to 20 × 20"), config)
-    expect(sub).toBe("Show the due forecast on the overview and more")
-    const long = autoSubtitle(features(`learning: ${"Word ".repeat(30).trim()}`), config)!
-    expect(long.length).toBeLessThanOrEqual(config.subtitle.maxLength)
-    expect(long.endsWith("…")).toBe(true)
+  it("skips long titles instead of cutting them, and says when some are left out", () => {
+    const sub = autoSubtitle(features("learning: Show the topics that are new or have grown since your last visit", "packs: Constellations"), config)
+    expect(sub).toBe("Constellations and more")
+    expect(autoSubtitle(features(`learning: ${"Word ".repeat(12).trim()}`), config)).toBeNull()
+    const many = autoSubtitle(features("learning: Show the due forecast now", "packs: Add the times tables to 20", "stats: Share your public profile"), config)!
+    expect(many.length).toBeLessThanOrEqual(config.subtitle.maxLength)
+    expect(many).toBe("Show the due forecast now and more")
+    expect(many).not.toContain("…")
   })
 
   it("is the same for the same pull requests", () => {
@@ -275,13 +278,20 @@ describe("release title", () => {
     expect(a).toBe(b)
   })
 
-  it("reads the subtitle and version from the title of the release pull request", () => {
-    expect(subtitleFromPullRequestTitle("Release v1.2.0 - Device pairing, instant branding")).toBe("Device pairing, instant branding")
-    expect(subtitleFromPullRequestTitle("v1.2.0 – Device pairing")).toBe("Device pairing")
-    expect(subtitleFromPullRequestTitle("Release v1.2.0")).toBeNull()
-    expect(subtitleFromPullRequestTitle("Release")).toBeNull()
-    expect(subtitleFromPullRequestTitle("Release v1.2.0-beta.1 - Try it")).toBe("Try it")
-    expect(versionFromPullRequestTitle("Release v1.2.0-beta.1 - Try it")).toBe("1.2.0-beta.1")
+  it("reads the subtitle from the title of the release pull request, the version is optional", () => {
+    expect(parseReleasePullRequestTitle("Release - Device pairing, instant branding")).toEqual({ version: null, subtitle: "Device pairing, instant branding" })
+    expect(parseReleasePullRequestTitle("Release: Device pairing")).toEqual({ version: null, subtitle: "Device pairing" })
+    expect(parseReleasePullRequestTitle("Release Device pairing")).toEqual({ version: null, subtitle: "Device pairing" })
+    expect(parseReleasePullRequestTitle("release – Sterne")).toEqual({ version: null, subtitle: "Sterne" })
+    expect(parseReleasePullRequestTitle("Release v1.2.0 - Device pairing")).toEqual({ version: "1.2.0", subtitle: "Device pairing" })
+    expect(parseReleasePullRequestTitle("v1.2.0 – Device pairing")).toEqual({ version: "1.2.0", subtitle: "Device pairing" })
+    expect(parseReleasePullRequestTitle("Release 1.2.0-beta.1: Try it")).toEqual({ version: "1.2.0-beta.1", subtitle: "Try it" })
+    expect(parseReleasePullRequestTitle("Release v1.2.0")).toEqual({ version: "1.2.0", subtitle: null })
+    expect(parseReleasePullRequestTitle("Release")).toEqual({ version: null, subtitle: null })
+    expect(parseReleasePullRequestTitle("Dev")).toEqual({ version: null, subtitle: null })
+    expect(parseReleasePullRequestTitle("Releases are fun")).toEqual({ version: null, subtitle: null })
+    expect(subtitleFromPullRequestTitle("Release - X")).toBe("X")
     expect(versionFromPullRequestTitle("Merge dev")).toBeNull()
   })
+
 })

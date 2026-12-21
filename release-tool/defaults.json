@@ -30,5 +30,5 @@
   "prerelease": false,
   "docker": null,
   "initialRelease": null,
-  "subtitle": { "features": 3, "maxLength": 60 }
+  "subtitle": { "features": 3, "maxLength": 60, "titleLength": 40 }
 }

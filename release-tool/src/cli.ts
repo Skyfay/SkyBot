@@ -210,7 +210,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
   summary(`Title: ${notes.autoTitle}`)
-  summary(`Release pull request title: Release ${notes.autoTitle} (change the part after the dash to change the title of the release)`)
+  summary("Release pull request title: `Release` for this title, or `Release - <subtitle>` for your own (no version needed).")
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -302,10 +302,10 @@ function checkReleasePr(title: string): void {
   if (last && compareVersions(version, last) <= 0) fail(`${pathOf(config.versionFiles[0])} still says ${version}, the last tag is ${last}. Run the prepare command on ${config.devBranch} first.`)
   if (isPrerelease(version) && !config.prerelease) fail(`${version} is a prerelease, but prereleases are off for this repository.`)
   const named = versionFromPullRequestTitle(title)
-  if (named && named !== version) fail(`The title names ${named}, but the version is ${version}. Write \`Release v${version}\` or \`Release v${version} - <subtitle>\`.`)
+  if (named && named !== version) fail(`The title names ${named}, but the version is ${version}. Leave the version out (\`Release - <subtitle>\`) or write ${version}.`)
   const subtitle = subtitleFromPullRequestTitle(title)
   summary(`Release pull request for v${version}.`)
-  summary(subtitle ? `Title of the release: ${releaseTitle(version, subtitle)}` : `Title of the release: the automatic one (\`pnpm release:preview\` shows it); write \`Release v${version} - <subtitle>\` to choose it.`)
+  summary(subtitle ? `Title of the release: ${releaseTitle(version, subtitle)}` : `Title of the release: the automatic one (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
 }
 
 /** Creates or updates the changelog labels of the config in the repository. */
