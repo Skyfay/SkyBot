@@ -8,7 +8,7 @@
 #      Docker Hub (`vX.Y.Z`, `latest`, `vX`; a prerelease `vX.Y.Z-beta.N` and `beta` only),
 #   4. pushes the README to Docker Hub,
 #   5. and only then publishes the GitHub release `vX.Y.Z` on an annotated tag of the built commit
-#      (message `vX.Y.Z - <subtitle>`), the subtitle as the heading on top of its notes,
+#      (message `vX.Y.Z`), with the description of the release pull request as the intro of its notes,
 #   6. and with the release bot (bot-app-id) comments "Released in vX.Y.Z" on its pull requests
 #      and the issues they close.
 #
@@ -352,7 +352,7 @@ jobs:
           for id in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
             gh api -X DELETE "repos/$GH_REPO/releases/$id"
           done
-          # An annotated tag `vX.Y.Z - <subtitle>` on the built commit, then the release on it. A tag
+          # An annotated tag `vX.Y.Z` on the built commit, then the release on it. A tag
           # left by an earlier attempt of this run is reused when it points at the same commit.
           existing=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)
           if [ -n "$existing" ]; then

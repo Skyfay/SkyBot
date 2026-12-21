@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   advisoryIds,
   advisoryUrl,
-  autoSubtitle,
+  bodyProblem,
   breakingText,
+  closingKeyword,
+  issueNumbers,
   bumpOf,
   changelogSection,
   coAuthors,
@@ -13,22 +15,22 @@ import {
   loginFromEmail,
   mergedPullRequests,
   notices,
-  parseReleasePullRequestTitle,
   pullRequestOfMerge,
+  releasePullRequestTitleProblem,
+  releasePullRequestVersion,
   releaseTitle,
+  releaseIntro,
   renderBody,
-  tagMessage,
   renderInitialBody,
   reportedBy,
   sectionOf,
   sections,
   splitTitle,
-  subtitleFromPullRequestTitle,
   thanksOf,
   titleProblem,
-  versionFromPullRequestTitle,
   withoutComments,
 } from "../src/notes.ts"
+import { RELEASE_PULL_HINT } from "../src/bot.ts"
 import { config, link, pr, repo } from "./helpers.ts"
 
 describe("merge commits", () => {
@@ -99,6 +101,30 @@ describe("description sections", () => {
   it("keeps the lines of a breaking section", () => {
     expect(breakingText("## Breaking changes\n\nRename `A`.\n\n- step one\n- step two\n\n\n## Tests\nx")).toBe("Rename `A`.\n\n- step one\n- step two")
     expect(breakingText("## Summary\nx")).toBeNull()
+  })
+
+  it("leaves the tool's lines out of a section, wherever they stand", () => {
+    const body = "## Breaking changes\n\nRename `A`.\n\nIssue: #12\nReported-by: @someone\nAdvisory: GHSA-abcd-2345-wxyz\nFixes #13\nCo-authored-by: X <x@y.z>\n\n## Changelog\n\n- Rename A\nIssues: #14"
+    expect(breakingText(body)).toBe("Rename `A`.")
+    expect(changelogSection(body)).toEqual(["Rename A"])
+    expect(issueNumbers(body)).toEqual([12, 14])
+    expect(reportedBy(body)).toEqual(["someone"])
+  })
+})
+
+describe("issues", () => {
+  it("reads Issue lines, several numbers each, once, never from comments", () => {
+    expect(issueNumbers("Issue: #12, #15\nissues: #15 and #3\n<!-- Issue: #99 -->\nSee #7")).toEqual([12, 15, 3])
+    expect(issueNumbers("Issue: Skyfay/Other#4")).toEqual([])
+    expect(issueNumbers(null)).toEqual([])
+  })
+
+  it("refuses closing keywords, which would close the issue", () => {
+    expect(closingKeyword("Text\nFixes #88")).toBe("Fixes #88")
+    expect(closingKeyword("closes: Skyfay/SkyLearn#3")).toBe("closes: Skyfay/SkyLearn#3")
+    expect(closingKeyword("Fixes the leak.\nThis fixes #4 in passing\n<!-- Fixes #5 -->")).toBeNull()
+    expect(bodyProblem("Resolved #9")).toContain("`Issue: #9`")
+    expect(bodyProblem("Issue: #9")).toBeNull()
   })
 })
 
@@ -189,12 +215,16 @@ describe("lines", () => {
     ])
   })
 
-  it("links the closed issue first and the pull request with the thanks", () => {
+  it("links the issues first, then the pull request, then the thanks", () => {
     expect(entriesOf(pr(118, "self-hosting: Cap the storage", ["feature"], { author: "MicLieg", issues: [issue] }), config, repo, "Skyfay")).toEqual([
-      `- **self-hosting**: Cap the storage ([#88](https://github.com/Skyfay/SkyLearn/issues/88)) Thanks @MicLieg ${link(118)}`,
+      `- **self-hosting**: Cap the storage (Issue [#88](https://github.com/Skyfay/SkyLearn/issues/88)) ([#118](https://github.com/Skyfay/SkyLearn/pull/118)) Thanks @MicLieg`,
     ])
     expect(entriesOf(pr(119, "Render HTML", ["feature"], { issues: [issue] }), config, repo, "Skyfay")).toEqual([
-      "- Render HTML ([#88](https://github.com/Skyfay/SkyLearn/issues/88))",
+      "- Render HTML (Issue [#88](https://github.com/Skyfay/SkyLearn/issues/88)) ([#119](https://github.com/Skyfay/SkyLearn/pull/119))",
+    ])
+    const two = { number: 90, url: "https://github.com/Skyfay/SkyLearn/issues/90" }
+    expect(entriesOf(pr(120, "Render HTML", ["feature"], { issues: [issue, two] }), config, repo, "Skyfay")).toEqual([
+      "- Render HTML (Issues [#88](https://github.com/Skyfay/SkyLearn/issues/88), [#90](https://github.com/Skyfay/SkyLearn/issues/90)) ([#120](https://github.com/Skyfay/SkyLearn/pull/120))",
     ])
   })
 })
@@ -205,7 +235,7 @@ describe("thanks", () => {
     const p = pr(7, "Close the leak", ["security"], { body, contributors: ["MicLieg", "skyfay", "dependabot[bot]", "micLieg"] })
     expect(thanksOf(p, config, "Skyfay")).toEqual(["MicLieg", "simonerni"])
     expect(thanksOf(pr(8, "x", ["fix"], { author: "Owner" }), { ...config, maintainers: [] }, "owner")).toEqual([])
-    expect(entriesOf(p, config, repo, "Skyfay")[0]).toMatch(/ Thanks @MicLieg, @simonerni \(\[#7\]/)
+    expect(entriesOf(p, config, repo, "Skyfay")[0]).toMatch(/ \(\[#7\]\([^)]+\)\) Thanks @MicLieg, @simonerni$/)
   })
 
   it("reads logins from Reported-by lines and GitHub noreply co-authors", () => {
@@ -233,6 +263,8 @@ describe("release body", () => {
       [
         "> ⚠️ **Before updating:** Back up.",
         "",
+        "## What's Changed",
+        "",
         "### ✨ Features",
         "",
         `- **packs**: Add flags ${link(2)}`,
@@ -253,12 +285,21 @@ describe("release body", () => {
     expect(dockerSection("1.0.0", null)).toBeNull()
   })
 
-  it("starts with the subtitle as a heading", () => {
+  it("starts with the intro, never with a heading of its own", () => {
     const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
-    const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "Flags and more")
-    expect(body).toBe(["## Flags and more", "", "> ⚠️ **Before updating:** Back up.", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null })
+    expect(body).toBe(["> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    const withIntro = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "A big one.\n\nRead this first.")
+    expect(withIntro).toBe(["A big one.", "", "Read this first.", "", "> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Welcome.")).toBe("Welcome.\n\nFirst version.\n")
     expect(renderBody([], [], "1.0.1", { ...config, docker: null }, null)).toBe("Maintenance release without user-facing changes.\n")
-    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello")).toBe("## Hello\n\nFirst version.\n")
+  })
+
+  it("takes the intro from the release pull request without comments", () => {
+    expect(releaseIntro(null)).toBeNull()
+    expect(releaseIntro("<!-- Optional: text -->\n")).toBeNull()
+    expect(releaseIntro("<!-- hint -->\nThis release moves the data.\n")).toBe("This release moves the data.")
+    expect(releaseIntro(RELEASE_PULL_HINT)).toBeNull()
   })
 
   it("says so when nothing is listed and there is no image", () => {
@@ -271,59 +312,24 @@ describe("release body", () => {
   })
 })
 
-describe("tag message", () => {
-  it("is the tag with the subtitle", () => {
-    expect(tagMessage("1.1.0", "New topics, US and Austrian states, constellations")).toBe("v1.1.0 - New topics, US and Austrian states, constellations")
-    expect(tagMessage("1.1.1", null)).toBe("v1.1.1")
-    expect(tagMessage("5.0.0-beta.1", null)).toBe("v5.0.0-beta.1 - Beta of v5.0.0")
-    expect(tagMessage("5.0.0-beta.2", "Pairing")).toBe("v5.0.0-beta.2 - Pairing")
-  })
-})
-
 describe("release title", () => {
-  const features = (...titles: string[]) => sections(titles.map((t, i) => pr(i + 1, t, ["feature"])), config, repo, "Skyfay")
-
-  it("is the version alone without features", () => {
-    expect(autoSubtitle(sections([pr(1, "learning: Fix it", ["fix"])], config, repo, "Skyfay"), config)).toBeNull()
+  it("is the version alone", () => {
     expect(releaseTitle("1.2.0")).toBe("v1.2.0")
-  })
-
-  it("takes up to three feature titles without their scope, in the order of the notes", () => {
-    expect(autoSubtitle(features("account: Device pairing", "learning: Instant branding"), config)).toBe("Instant branding, Device pairing")
-    expect(autoSubtitle(features("stats: Gems", "learning: Forecast", "packs: Moons", "packs: Stars"), config)).toBe("Forecast, Moons, Stars and more")
     expect(releaseTitle("v1.2.0")).toBe("v1.2.0")
   })
 
-  it("skips long titles instead of cutting them, and says when some are left out", () => {
-    const sub = autoSubtitle(features("learning: Show the topics that are new or have grown since your last visit", "packs: Constellations"), config)
-    expect(sub).toBe("Constellations and more")
-    expect(autoSubtitle(features(`learning: ${"Word ".repeat(12).trim()}`), config)).toBeNull()
-    const many = autoSubtitle(features("learning: Show the due forecast now", "packs: Add the times tables to 20", "stats: Share your public profile"), config)!
-    expect(many.length).toBeLessThanOrEqual(config.subtitle.maxLength)
-    expect(many).toBe("Show the due forecast now and more")
-    expect(many).not.toContain("…")
-  })
-
-  it("is the same for the same pull requests", () => {
-    const a = autoSubtitle(features("packs: Moons", "learning: Forecast"), config)
-    const b = autoSubtitle(features("packs: Moons", "learning: Forecast"), config)
-    expect(a).toBe(b)
-  })
-
-  it("reads the subtitle from the title of the release pull request, the version is optional", () => {
-    expect(parseReleasePullRequestTitle("Release - Device pairing, instant branding")).toEqual({ version: null, subtitle: "Device pairing, instant branding" })
-    expect(parseReleasePullRequestTitle("Release: Device pairing")).toEqual({ version: null, subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("Release Device pairing")).toEqual({ version: null, subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("release – Sterne")).toEqual({ version: null, subtitle: "Sterne" })
-    expect(parseReleasePullRequestTitle("Release v1.2.0 - Device pairing")).toEqual({ version: "1.2.0", subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("v1.2.0 – Device pairing")).toEqual({ version: "1.2.0", subtitle: "Device pairing" })
-    expect(parseReleasePullRequestTitle("Release 1.2.0-beta.1: Try it")).toEqual({ version: "1.2.0-beta.1", subtitle: "Try it" })
-    expect(parseReleasePullRequestTitle("Release v1.2.0")).toEqual({ version: "1.2.0", subtitle: null })
-    expect(parseReleasePullRequestTitle("Release")).toEqual({ version: null, subtitle: null })
-    expect(parseReleasePullRequestTitle("Dev")).toEqual({ version: null, subtitle: null })
-    expect(parseReleasePullRequestTitle("Releases are fun")).toEqual({ version: null, subtitle: null })
-    expect(subtitleFromPullRequestTitle("Release - X")).toBe("X")
-    expect(versionFromPullRequestTitle("Merge dev")).toBeNull()
+  it("is the title of the release pull request, with an optional version and no subtitle", () => {
+    expect(releasePullRequestVersion("Release")).toBeNull()
+    expect(releasePullRequestVersion(" release ")).toBeNull()
+    expect(releasePullRequestVersion("Release v1.2.0")).toBe("1.2.0")
+    expect(releasePullRequestVersion("Release 1.2.0-beta.1")).toBe("1.2.0-beta.1")
+    expect(releasePullRequestVersion("Release - Device pairing")).toBeUndefined()
+    expect(releasePullRequestVersion("Release v1.2.0 - Device pairing")).toBeUndefined()
+    expect(releasePullRequestVersion("Dev")).toBeUndefined()
+    expect(releasePullRequestTitleProblem("Release", "1.2.0")).toBeNull()
+    expect(releasePullRequestTitleProblem("Release v1.2.0", "1.2.0")).toBeNull()
+    expect(releasePullRequestTitleProblem("Release v1.3.0", "1.2.0")).toContain("names 1.3.0")
+    expect(releasePullRequestTitleProblem("Release - Pairing", "1.2.0")).toContain("a release has no subtitle")
   })
 
 })
@@ -346,12 +352,12 @@ describe("security advisories", () => {
     const p = pr(9, "account: Close the session leak", ["security"], { advisories, body: "Reported-by: @finder" })
     expect(thanksOf(p, config, "Skyfay")).toEqual(["finder"])
     expect(entriesOf(p, config, repo, "Skyfay")).toEqual([
-      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) Thanks @finder ${link(9)}`,
+      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) ([#9](https://github.com/Skyfay/SkyLearn/pull/9)) Thanks @finder`,
     ])
   })
 
   it("keeps the link when the credits could not be read", () => {
     const p = pr(10, "account: Close it", ["security"], { advisories: [{ id, url: advisoryUrl(repo, id), credits: null }] })
-    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id}))`])
+    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) ([#10](https://github.com/Skyfay/SkyLearn/pull/10))`])
   })
 })

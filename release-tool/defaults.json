@@ -39,6 +39,5 @@
   "versionFiles": ["package.json"],
   "prerelease": false,
   "docker": null,
-  "initialRelease": null,
-  "subtitle": { "features": 3, "maxLength": 60, "titleLength": 40 }
+  "initialRelease": null
 }

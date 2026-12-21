@@ -60,10 +60,11 @@ export function plan(devVersion: string, tags: string[], next: string | null): P
   return { prepare: next, releasePr: pending }
 }
 
-/** The title of the pull request dev → main: `Release - <subtitle>`, or `Release` for the automatic title. */
-export function releasePullRequestTitle(subtitle: string | null): string {
-  return subtitle ? `Release - ${subtitle}` : "Release"
-}
+/** The description the bot gives the pull request dev → main: only a hint, which the release leaves out. */
+export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text written here (Markdown, English) appears at the top of the release notes. Keep the title `Release`. -->\n"
+
+/** The title of the pull request dev → main: a release has no subtitle. */
+export const RELEASE_PULL_TITLE = "Release"
 
 /** Mentions in a preview would notify people on every update; code spans do not. */
 export function quietMentions(text: string): string {
@@ -83,7 +84,7 @@ export function prepareBody(version: string, title: string, notes: string, confi
     "",
     `- **Merging it** opens the release pull request \`${config.devBranch}\` → \`${config.releaseBranch}\`; merging that one publishes the release.`,
     `- **Another version:** add \`${p}major\`, \`${p}minor\` or \`${p}patch\` to this pull request${config.prerelease ? `, or \`${p}beta\` for a prerelease` : ""}.`,
-    "- **The title** of the release comes from the release pull request into main (`Release - <subtitle>`).",
+    "- **The release** is named `vX.Y.Z`. Text written in the description of the release pull request into main (optional) goes on top of its notes.",
     "",
     `# Preview of ${title}`,
     "",

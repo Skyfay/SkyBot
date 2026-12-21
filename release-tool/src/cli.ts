@@ -29,30 +29,32 @@ import {
   PREPARE_MARKER,
   releasedComment,
   RELEASED_MARKER,
-  releasePullRequestTitle,
+  RELEASE_PULL_HINT,
+  RELEASE_PULL_TITLE,
   type Override,
 } from "./bot.ts"
 import { labelOf, loadConfig, type Config } from "./config.ts"
 import {
   advisoryIds,
   advisoryUrl,
-  autoSubtitle,
+  bodyProblem,
   bumpOf,
   coAuthors,
   isBot,
+  issueNumbers,
   isChange,
   labelProblem,
   mergedPullRequests,
   notices,
   pullRequestOfMerge,
+  releaseIntro,
   releaseTitle,
   renderBody,
-  tagMessage,
   renderInitialBody,
   sections,
-  subtitleFromPullRequestTitle,
   titleProblem,
-  versionFromPullRequestTitle,
+  releasePullRequestTitleProblem,
+  releasePullRequestVersion,
   type PullRequest,
 } from "./notes.ts"
 import {
@@ -128,10 +130,21 @@ function authorOf(user: ApiPull["user"]): string {
   return user.type === "Bot" && !isBot(user.login) ? `${user.login}[bot]` : user.login
 }
 
-/** The issues a pull request closes, from GitHub's closing references (`Fixes #12` and the sidebar). */
-function closingIssues(repo: string, n: number): { number: number; url: string }[] {
-  const out = run("gh", ["pr", "view", String(n), "--repo", repo, "--json", "closingIssuesReferences", "--jq", ".closingIssuesReferences"])
-  return (JSON.parse(out || "[]") as { number: number; url: string }[]).map((i) => ({ number: i.number, url: i.url }))
+/**
+ * The issues of the `Issue: #N` lines of a pull request. A number that is no issue of the
+ * repository (a typo, a pull request) is left out with a warning.
+ */
+function linkedIssues(repo: string, n: number, body: string | null): { number: number; url: string }[] {
+  return issueNumbers(body).flatMap((number) => {
+    try {
+      const issue = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/issues/${number}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { html_url: string; pull_request?: unknown }
+      if (!issue.pull_request) return [{ number, url: issue.html_url }]
+    } catch {
+      // not found: warned below
+    }
+    console.log(`::warning::#${n} names #${number} in an \`Issue:\` line, which is no issue of ${repo}; it is left out.`)
+    return []
+  })
 }
 
 /** Advisories whose credits could not be read, for the run summary. */
@@ -172,7 +185,7 @@ function pullRequest(repo: string, n: number): PullRequest {
       ...(c.author?.login ? [c.author.login] : []),
       ...coAuthors(c.commit.message),
     ]),
-    issues: closingIssues(repo, n),
+    issues: linkedIssues(repo, n, pr.body),
     advisories: advisoryIds(pr.body).map((id) => {
       const credits = advisoryCredits(repo, id)
       if (credits === null) unreadAdvisories.push({ pr: n, id })
@@ -198,17 +211,16 @@ function currentVersion(): string {
   return readVersion(fs.readFileSync(path.join(root, pathOf(file)), "utf8"), file)
 }
 
-/** `subtitle` is the one the release gets (named or automatic), `autoSubtitle` the automatic one. */
-type Notes = { version: string; title: string; body: string; subtitle: string | null; autoSubtitle: string | null; prs: PullRequest[]; since: string | null }
+type Notes = { version: string; title: string; body: string; prs: PullRequest[]; since: string | null }
 
 /**
  * The notes of `version` from the pull requests merged after `since` up to `head`. Without `since`
  * (no earlier release) the overview in `initialRelease`, or every merged pull request without one.
  */
-function notesFor(repo: string, version: string, since: string | null, head: string, subtitle: string | null): Notes {
+function notesFor(repo: string, version: string, since: string | null, head: string, intro: string | null = null): Notes {
   if (!since && config.initialRelease) {
     const overview = fs.readFileSync(path.join(root, config.initialRelease), "utf8")
-    return { version, title: releaseTitle(version), subtitle, autoSubtitle: null, body: renderInitialBody(overview, version, config, subtitle), prs: [], since }
+    return { version, title: releaseTitle(version), body: renderInitialBody(overview, version, config, intro), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
@@ -216,13 +228,10 @@ function notesFor(repo: string, version: string, since: string | null, head: str
     summary(`⚠️ Credits of ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} for the thanks.`)
   }
   const list = sections(prs, config, repo, repo.split("/")[0])
-  const auto = autoSubtitle(list, config)
   return {
     version,
     title: releaseTitle(version),
-    subtitle: subtitle ?? auto,
-    autoSubtitle: auto,
-    body: renderBody(list, notices(prs, config), version, config, subtitle ?? auto),
+    body: renderBody(list, notices(prs, config), version, config, intro),
     prs,
     since,
   }
@@ -268,8 +277,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
-  summary(`Title: ${notes.title}, subtitle on top of the notes: ${notes.autoSubtitle ?? "none"}`)
-  summary("Release pull request title: `Release` for this subtitle, or `Release - <subtitle>` for your own (no version needed).")
+  summary(`Title: ${notes.title}. Release pull request title: \`Release\`; text in its description goes on top of the notes.`)
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -308,26 +316,26 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   const last = highestTag(all.filter((t) => t !== `v${version}`))
   if (head === "HEAD" && last && compareVersions(version, last) <= 0) fail(`${version} is not above the last tag ${last}. Run the prepare command on ${config.devBranch} first.`)
 
-  // The title of the release pull request this commit merged may name the subtitle.
+  // The description of the release pull request this commit merged is the intro.
   const subject = run("git", ["log", "-1", "--format=%s", head])
   const prNumber = pullRequestOfMerge(subject)
-  let subtitle: string | null = null
+  let intro: string | null = null
   if (prNumber) {
-    const title = gh<ApiPull>([`repos/${repo}/pulls/${prNumber}`]).title
-    const named = versionFromPullRequestTitle(title)
+    const { title, body } = gh<ApiPull>([`repos/${repo}/pulls/${prNumber}`])
+    intro = releaseIntro(body)
+    if (intro) summary(`Intro from the description of #${prNumber}.`)
+    const named = releasePullRequestVersion(title)
     if (named && named !== version) console.log(`::warning::The release pull request #${prNumber} names ${named}, the version file ${version}; the version file wins.`)
-    subtitle = subtitleFromPullRequestTitle(title)
-    if (subtitle) summary(`Subtitle from the title of #${prNumber}: ${subtitle}`)
   }
 
-  const notes = notesFor(repo, version, previousTag(all, version), head, subtitle)
+  const notes = notesFor(repo, version, previousTag(all, version), head, intro)
   const docker = dockerTags(version)
   const tag = `v${version}`
   const dir = path.resolve(root, out)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, "notes.md"), notes.body)
   fs.writeFileSync(path.join(dir, "title.txt"), `${notes.title}\n`)
-  fs.writeFileSync(path.join(dir, "tag-message.txt"), `${tagMessage(version, notes.subtitle)}\n`)
+  fs.writeFileSync(path.join(dir, "tag-message.txt"), `${notes.title}\n`)
   fs.writeFileSync(path.join(dir, "docker-tags.txt"), `${docker.join("\n")}\n`)
   summary(`# ${notes.title}\n\n${notes.body}`)
   output({
@@ -341,30 +349,29 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   })
 }
 
-/** Checks a pull request: label, title and breaking section; a release pull request its version. */
+/** Checks a pull request: label, title, breaking section and no closing keyword; a release pull request its version. */
 function checkPr(): void {
   const { pull_request: api } = event<{ pull_request: ApiPull }>()
   const pr = { title: api.title, body: api.body ?? "", labels: api.labels.map((l) => l.name), author: authorOf(api.user) }
-  if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title)
+  if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title, api.body)
   if ([config.devBranch, config.releaseBranch].includes(api.head.ref)) return console.log("Sync pull request: no label or title rules.")
-  const problems = [labelProblem(pr, config), titleProblem(pr, config)].filter(Boolean)
+  const problems = [labelProblem(pr, config), titleProblem(pr, config), bodyProblem(pr.body)].filter(Boolean)
   for (const problem of problems) console.error(`::error::${problem}`)
   if (problems.length) process.exit(1)
   console.log("Changelog label and title are fine.")
 }
 
-/** A release pull request needs a version above the last tag; its title may name the subtitle. */
-function checkReleasePr(title: string): void {
+/** A release pull request needs a version above the last tag and the title `Release` (or `Release vX.Y.Z`). */
+function checkReleasePr(title: string, body: string | null): void {
   const all = tags()
   const version = currentVersion()
   const last = highestTag(all)
   if (last && compareVersions(version, last) <= 0) fail(`${pathOf(config.versionFiles[0])} still says ${version}, the last tag is ${last}. Run the prepare command on ${config.devBranch} first.`)
   if (isPrerelease(version) && !config.prerelease) fail(`${version} is a prerelease, but prereleases are off for this repository.`)
-  const named = versionFromPullRequestTitle(title)
-  if (named && named !== version) fail(`The title names ${named}, but the version is ${version}. Leave the version out (\`Release - <subtitle>\`) or write ${version}.`)
-  const subtitle = subtitleFromPullRequestTitle(title)
-  summary(`Release pull request for v${version}.`)
-  summary(subtitle ? `Release ${releaseTitle(version)} with the subtitle: ${subtitle}` : `Release ${releaseTitle(version)} with the automatic subtitle (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
+  const problem = releasePullRequestTitleProblem(title, version)
+  if (problem) fail(problem)
+  summary(`Release pull request for ${releaseTitle(version)}.`)
+  summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes." : "No intro: text in the description of this pull request would go on top of the release notes.")
 }
 
 // ── Release bot ─────────────────────────────────────────────
@@ -501,10 +508,9 @@ function releasePr(dryRun: boolean): void {
 function openReleasePull(repo: string, version: string, all: string[], dryRun: boolean): void {
   const open = openPulls(repo, config.devBranch, config.releaseBranch)[0]
   if (open) return summary(`The release pull request is open: ${open.html_url}`)
-  const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
-  const title = releasePullRequestTitle(notes.subtitle)
+  const title = RELEASE_PULL_TITLE
   if (dryRun) return summary(`Would open the release pull request ${config.devBranch} → ${config.releaseBranch} for ${version}: ${title}`)
-  const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: "", head: config.devBranch, base: config.releaseBranch })
+  const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: RELEASE_PULL_HINT, head: config.devBranch, base: config.releaseBranch })
   summary(`Opened the release pull request ${created.html_url}: ${title}`)
 }
 
@@ -528,7 +534,7 @@ function commentRelease(tag: string, dryRun: boolean): void {
     if (pr.head.ref === config.releasePrepareBranch || pr.head.ref === config.devBranch || pr.base.ref === config.releaseBranch) continue
     if (isBot(authorOf(pr.user))) continue
     targets.add(n)
-    for (const issue of closingIssues(repo, n)) targets.add(issue.number)
+    for (const issue of linkedIssues(repo, n, pr.body)) targets.add(issue.number)
   }
   const marker = `${RELEASED_MARKER} ${tag} -->`
   let written = 0

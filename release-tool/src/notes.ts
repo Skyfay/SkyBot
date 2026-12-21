@@ -12,7 +12,7 @@ export type PullRequest = {
   author: string
   /** Logins of everyone who wrote a commit of the pull request, co-authors included. */
   contributors: string[]
-  /** The issues the pull request closes (GitHub's closing references). */
+  /** The issues of its `Issue: #N` lines (they link the issue, they never close it). */
   issues: { number: number; url: string }[]
   /**
    * The security advisories of `Advisory: GHSA-...` lines, with the logins GitHub credits on each.
@@ -81,10 +81,17 @@ export function breakingLabel(config: Config): string {
 /** The headings of the section that tells what breaks and what to do. */
 const BREAKING_HEADINGS = /^(breaking changes?|before updating|upgrade notes)$/i
 
-/** The lines under a heading of the description (`## <name>`), up to the next heading, without comments. */
+/**
+ * The lines of a description that are meant for the tool, not for readers: `Issue:`,
+ * `Reported-by:`, `Advisory:`, `Co-authored-by:` and GitHub's closing keywords (`Fixes #12`).
+ * They count wherever they stand, and never end up in a section's text.
+ */
+const META_LINE = /^\s*(?:(?:issues?|reported-by|advisor(?:y|ies)|co-authored-by)\s*:|(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+)?#\d+)/i
+
+/** The lines under a heading of the description (`## <name>`), up to the next heading, without comments and meta lines. */
 function sectionLines(body: string | null, heading: RegExp): string[] | null {
   if (!body) return null
-  const lines = withoutComments(body).split(/\r?\n/)
+  const lines = withoutComments(body).split(/\r?\n/).filter((line) => !META_LINE.test(line))
   const start = lines.findIndex((line) => {
     const m = /^#{2,6}\s+(.+?)\s*$/.exec(line.trim())
     return m !== null && heading.test(m[1])
@@ -190,6 +197,30 @@ export function advisoryUrl(repo: string, id: string): string {
   return `https://github.com/${repo}/security/advisories/${id}`
 }
 
+/**
+ * The issues of `Issue: #12` lines in the description (`Issues: #12, #15` too), each once, in
+ * order. Unlike `Fixes #12` GitHub does not close them: the owner closes issues by hand.
+ */
+export function issueNumbers(body: string | null): number[] {
+  if (!body) return []
+  const numbers = [...withoutComments(body).matchAll(/^\s*issues?:\s*(.+)$/gim)].flatMap((m) => [...m[1].matchAll(/(?<![\w/])#(\d+)\b/g)].map((n) => Number(n[1])))
+  return [...new Set(numbers)]
+}
+
+/** A line with a GitHub closing keyword (`Fixes #12`, `closes #3`), which would close the issue on merging into the default branch. */
+export function closingKeyword(body: string | null): string | null {
+  if (!body) return null
+  return /^\s*((?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+)?#\d+)/im.exec(withoutComments(body))?.[1] ?? null
+}
+
+/** The message of the description check, or null: an issue is named with `Issue: #N`, never with a closing keyword. */
+export function bodyProblem(body: string | null): string | null {
+  const closing = closingKeyword(body)
+  if (!closing) return null
+  const n = /#(\d+)/.exec(closing)![1]
+  return `Write \`Issue: #${n}\` instead of \`${closing}\`: issues are closed by hand, and a closing keyword would close it.`
+}
+
 /** `Reported-by: @a, @b` lines in the pull request body (for example a security report), as logins. */
 export function reportedBy(body: string | null): string[] {
   if (!body) return []
@@ -222,21 +253,21 @@ export function thanksOf(pr: PullRequest, config: Config, owner: string): string
   return out
 }
 
-/** The lines of one pull request in the notes, with its scope, the issues it closes and the thanks. */
+/** The lines of one pull request in the notes, with its scope, its issues, advisories and number, and the thanks. */
 export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: string): string[] {
   const { scope, text: title } = splitTitle(pr.title, config)
   const section = sectionOf(pr, config)
   const own = typeof section === "object" ? section.scope : undefined
-  const link = `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`
-  // First the issues it closes, then the thanks with the pull request. A line with neither links
-  // the pull request, so every line leads somewhere.
-  const issues = [
-    ...pr.issues.map((i) => ` ([#${i.number}](${i.url}))`),
-    ...(pr.advisories ?? []).map((a) => ` ([${a.id}](${a.url}))`),
-  ].join("")
+  // `(Issue #12) (GHSA-…) (#34) Thanks @a, @b`: the issues and advisories first, the pull request
+  // always, each a link; the thanks only when there is someone to thank.
+  const issues = pr.issues.map((i) => `[#${i.number}](${i.url})`)
+  const refs = [
+    ...(issues.length ? [`(${issues.length > 1 ? "Issues" : "Issue"} ${issues.join(", ")})`] : []),
+    ...(pr.advisories ?? []).map((a) => `([${a.id}](${a.url}))`),
+    `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`,
+  ]
   const people = thanksOf(pr, config, owner)
-  const thanks = people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")} ${link}` : ""
-  const tail = issues || thanks ? `${issues}${thanks}` : ` ${link}`
+  const tail = ` ${refs.join(" ")}${people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")}` : ""}`
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
   // A line of the `## Changelog` section may name its own scope; otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {
@@ -312,91 +343,57 @@ export function dockerSection(version: string, docker: Config["docker"]): string
   ].join("\n")
 }
 
-/** The subtitle as the heading on top of the release body, when there is one. */
-export function subtitleHeading(subtitle: string | null): string[] {
-  return subtitle ? [`## ${subtitle}`, ""] : []
+/**
+ * The free text on top of a release: the description of the release pull request without HTML
+ * comments (the bot's hint is one). Null when nothing is left.
+ */
+export function releaseIntro(body: string | null): string | null {
+  const text = withoutComments(body ?? "").trim()
+  return text || null
 }
 
-/** The body of a release: the subtitle, the notices, the sections and the Docker section. */
-export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, subtitle: string | null = null): string {
+/**
+ * The body of a release: the intro the owner wrote (if any), the notices, then "What's Changed"
+ * with the sections and the Docker section.
+ */
+export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, intro: string | null = null): string {
   const out: string[] = []
+  if (intro) out.push(intro, "")
   for (const n of notesOnTop) out.push(n, "")
+  if (list.length) out.push("## What's Changed", "")
   for (const s of list) out.push(`### ${s.title}`, "", ...s.entries, "")
+  if (!list.length) out.push("Maintenance release without user-facing changes.", "")
   const docker = dockerSection(version, config.docker)
   if (docker) out.push(docker)
-  if (!out.length) out.push("Maintenance release without user-facing changes.")
-  return [...subtitleHeading(subtitle), ...out].join("\n").trimEnd() + "\n"
+  return out.join("\n").trimEnd() + "\n"
 }
 
-/** The body of the first release: the subtitle, a hand-written overview and the Docker section. */
-export function renderInitialBody(overview: string, version: string, config: Config, subtitle: string | null = null): string {
+/** The body of the first release: the intro, a hand-written overview and the Docker section. */
+export function renderInitialBody(overview: string, version: string, config: Config, intro: string | null = null): string {
   const docker = dockerSection(version, config.docker)
-  return `${subtitle ? `## ${subtitle}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
+  return `${intro ? `${intro}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
 }
+
+const RELEASE_PULL_TITLE_FORM = /^release(?:\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?))?$/i
 
 /**
- * The automatic subtitle of a release: the texts of its feature titles (without scope) in the
- * order of the notes. Only titles of at most `subtitle.titleLength` characters are used, never cut;
- * at most `subtitle.features` of them, as many as fit in `subtitle.maxLength` with " and more" when
- * some are left out. Null without a short enough feature title.
+ * The version the title of a release pull request names: `Release` names none, `Release v1.2.0`
+ * (or `Release 1.2.0`) names one. Undefined for any other title: a release has no subtitle.
  */
-export function autoSubtitle(list: NotesSection[], config: Config): string | null {
-  const features = list.find((s) => s.id === "feature")?.prs ?? []
-  const texts = features.map((pr) => splitTitle(pr.title, config).text.replace(/[.\s]+$/, ""))
-  const { features: count, maxLength, titleLength } = config.subtitle
-  const short = texts.filter((t) => t.length <= titleLength)
-  const picked: string[] = []
-  for (const text of short) {
-    if (picked.length >= count) break
-    const next = [...picked, text]
-    const more = texts.length > next.length ? " and more" : ""
-    if (next.join(", ").length + more.length > maxLength) break
-    picked.push(text)
-  }
-  if (!picked.length) return null
-  return picked.join(", ") + (texts.length > picked.length ? " and more" : "")
+export function releasePullRequestVersion(title: string): string | null | undefined {
+  const m = RELEASE_PULL_TITLE_FORM.exec(title.trim())
+  return m ? (m[1] ?? null) : undefined
 }
 
-/**
- * What the title of a release pull request names: `Release - Device pairing`, `Release: Device
- * pairing`, `Release Device pairing` or with a version, `Release v1.2.0 - Device pairing`,
- * `v1.2.0 - Device pairing`. The version is optional (the version file decides it); a title that
- * does not start with `Release` or a version (`Dev`), and plain `Release`, name nothing.
- */
-export function parseReleasePullRequestTitle(title: string): { version: string | null; subtitle: string | null } {
-  const t = title.trim()
-  const release = /^release\b[\s:\u2013\u2014-]*(.*)$/i.exec(t)
-  if (!release && !/^v?\d+\.\d+\.\d+/.test(t)) return { version: null, subtitle: null }
-  const rest = release ? release[1] : t
-  const versioned = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+(?:-[0-9A-Za-z.]+)*)?)(?![\w.])[\s:\u2013\u2014-]*(.*)$/.exec(rest)
-  if (versioned) return { version: versioned[1], subtitle: versioned[2].trim() || null }
-  return { version: null, subtitle: rest.trim() || null }
+/** The message of the release pull request's title check, or null when the title is `Release` or `Release v<version>`. */
+export function releasePullRequestTitleProblem(title: string, version: string): string | null {
+  const named = releasePullRequestVersion(title)
+  if (named === undefined) return `Title the release pull request \`Release\` (or \`Release v${version}\`): a release has no subtitle. Text for the top of the release notes goes in the description.`
+  if (named && named !== version) return `The title names ${named}, but the version is ${version}. Write \`Release\` or \`Release v${version}\`.`
+  return null
 }
 
-/** The subtitle a release pull request's title names, or null. */
-export function subtitleFromPullRequestTitle(title: string): string | null {
-  return parseReleasePullRequestTitle(title).subtitle
-}
-
-/** The version a release pull request's title names, or null. */
-export function versionFromPullRequestTitle(title: string): string | null {
-  return parseReleasePullRequestTitle(title).version
-}
-
-/**
- * The message of the annotated release tag: `vX.Y.Z - <subtitle>`. A prerelease without a subtitle
- * says what it is a prerelease of (`v1.2.0-beta.1 - Beta of v1.2.0`), a release without one is the
- * tag alone.
- */
-export function tagMessage(version: string, subtitle: string | null): string {
-  const tag = releaseTitle(version)
-  if (subtitle) return `${tag} - ${subtitle}`
-  const pre = /^v?(\d+\.\d+\.\d+)-([A-Za-z]+)/.exec(version)
-  if (pre) return `${tag} - ${pre[2][0].toUpperCase()}${pre[2].slice(1)} of v${pre[1]}`
-  return tag
-}
-
-/** The title of a release: always the tag `vX.Y.Z`. The subtitle is the heading on top of the body. */
+/** The title of a release, and the message of its annotated tag: always `vX.Y.Z`. */
 export function releaseTitle(version: string): string {
   return `v${version.replace(/^v/, "")}`
 }

@@ -10,7 +10,8 @@ import {
   prepareBody,
   quietMentions,
   releasedComment,
-  releasePullRequestTitle,
+  RELEASE_PULL_TITLE,
+  RELEASE_PULL_HINT,
 } from "../src/bot.ts"
 import { config } from "./helpers.ts"
 
@@ -87,9 +88,9 @@ describe("plan", () => {
 })
 
 describe("texts", () => {
-  it("titles the release pull request with the subtitle", () => {
-    expect(releasePullRequestTitle("Device pairing")).toBe("Release - Device pairing")
-    expect(releasePullRequestTitle(null)).toBe("Release")
+  it("titles the release pull request Release and explains the optional description", () => {
+    expect(RELEASE_PULL_TITLE).toBe("Release")
+    expect(RELEASE_PULL_HINT).toMatch(/^<!--[\s\S]*top of the release notes[\s\S]*-->\n$/)
   })
   it("keeps mentions quiet in previews", () => {
     expect(quietMentions("Thanks @MicLieg and @dependabot[bot] ([#1](x))")).toBe("Thanks `@MicLieg` and `@dependabot[bot]` ([#1](x))")

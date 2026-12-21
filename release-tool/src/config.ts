@@ -55,12 +55,9 @@ export type Config = {
   docker: { images: string[]; platforms: string[] } | null
   /** A file with the notes of the first release (when the repository has no tag yet). Null lists the merged pull requests instead. */
   initialRelease: string | null
-  /** The automatic part of the release title: at most `features` feature titles of at most `titleLength` characters each, at most `maxLength` in all. */
-  subtitle: { features: number; maxLength: number; titleLength: number }
 }
 
-export type RepositoryConfig = Partial<Omit<Config, "categories" | "subtitle">> & {
-  subtitle?: Partial<Config["subtitle"]>
+export type RepositoryConfig = Partial<Omit<Config, "categories">> & {
   extraCategories?: ExtraCategory[]
   /** Replaces the shared categories completely; rarely needed. */
   categories?: Category[]
@@ -76,7 +73,7 @@ export function readDefaults(): Config {
 /** The defaults with a repository's configuration on top. */
 export function mergeConfig(defaults: Config, repo: RepositoryConfig): Config {
   const { extraCategories = [], categories, internalScopes = [], ...rest } = repo
-  const merged: Config = { ...defaults, ...stripMeta(rest), subtitle: { ...defaults.subtitle, ...rest.subtitle } }
+  const merged: Config = { ...defaults, ...stripMeta(rest) }
   const list = [...(categories ?? defaults.categories)]
   for (const extra of extraCategories) {
     const { after, ...category } = extra
