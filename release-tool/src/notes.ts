@@ -14,6 +14,11 @@ export type PullRequest = {
   contributors: string[]
   /** The issues the pull request closes (GitHub's closing references). */
   issues: { number: number; url: string }[]
+  /**
+   * The security advisories of `Advisory: GHSA-...` lines, with the logins GitHub credits on each.
+   * `credits` is null when the advisory could not be read (a draft the token cannot see).
+   */
+  advisories?: Advisory[]
   headRef: string
   baseRef: string
 }
@@ -170,6 +175,22 @@ export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author"
   return null
 }
 
+export type Advisory = { id: string; url: string; credits: string[] | null }
+
+const GHSA = /\bGHSA(?:-[0-9a-z]{4}){3}\b/gi
+
+/** The advisory ids of `Advisory: GHSA-xxxx-xxxx-xxxx` lines in the description, each once, as GitHub writes them. */
+export function advisoryIds(body: string | null): string[] {
+  if (!body) return []
+  const ids = [...withoutComments(body).matchAll(/^\s*advisor(?:y|ies):\s*(.+)$/gim)].flatMap((m) => [...m[1].matchAll(GHSA)].map((g) => `GHSA${g[0].slice(4).toLowerCase()}`))
+  return [...new Set(ids)]
+}
+
+/** The page of a repository's security advisory. */
+export function advisoryUrl(repo: string, id: string): string {
+  return `https://github.com/${repo}/security/advisories/${id}`
+}
+
 /** `Reported-by: @a, @b` lines in the pull request body (for example a security report), as logins. */
 export function reportedBy(body: string | null): string[] {
   if (!body) return []
@@ -192,7 +213,8 @@ export function thanksOf(pr: PullRequest, config: Config, owner: string): string
   const skip = new Set([owner, ...config.maintainers].map((l) => l.toLowerCase()))
   const seen = new Set<string>()
   const out: string[] = []
-  for (const login of [pr.author, ...pr.contributors, ...reportedBy(pr.body)]) {
+  const credited = (pr.advisories ?? []).flatMap((a) => a.credits ?? [])
+  for (const login of [pr.author, ...pr.contributors, ...reportedBy(pr.body), ...credited]) {
     const key = login.toLowerCase()
     if (skip.has(key) || isBot(key) || seen.has(key)) continue
     seen.add(key)
@@ -207,7 +229,10 @@ export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: 
   const link = `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`
   // First the issues it closes, then the thanks with the pull request. A line with neither links
   // the pull request, so every line leads somewhere.
-  const issues = pr.issues.map((i) => ` ([#${i.number}](${i.url}))`).join("")
+  const issues = [
+    ...pr.issues.map((i) => ` ([#${i.number}](${i.url}))`),
+    ...(pr.advisories ?? []).map((a) => ` ([${a.id}](${a.url}))`),
+  ].join("")
   const people = thanksOf(pr, config, owner)
   const thanks = people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")} ${link}` : ""
   const tail = issues || thanks ? `${issues}${thanks}` : ` ${link}`

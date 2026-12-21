@@ -55,11 +55,13 @@ Rename `SKYAUTH_CLIENT_SECRET` to `OIDC_CLIENT_SECRET_SKYAUTH` before you deploy
 
 Fixes #88
 Reported-by: @someone
+Advisory: GHSA-xxxx-xxxx-xxxx
 ```
 
 - `## Changelog` replaces the title with its bullets, for a different wording or several lines. A bullet may start with its own scope.
 - `## Breaking changes` (also `## Before updating` or `## Upgrade notes`) is required with `changelog: breaking`. Its text goes on top of the release as `> ⚠️ **Breaking:** …`; the same section on another pull request appears as `> ⚠️ **Before updating:** …`.
-- `Fixes #N` links the issue in the line. `Reported-by: @login` thanks the reporter. The author, commit authors and `Co-authored-by` co-authors are thanked too, except the repository owner, the `maintainers` of the configuration and bots.
+- `Fixes #N` links the issue in the line. `Reported-by: @login` thanks the reporter.
+- `Advisory: GHSA-xxxx-xxxx-xxxx` (one or more ids) links the repository's security advisory in the line and thanks everyone it credits, like `Reported-by`. The credits are read when the release is published. A published advisory is readable with the workflow token; a draft only with a token that may read security advisories, passed as the `advisory-token` secret of `release.yml` (a GitHub App with *Repository security advisories: read*). Without one the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead. The author, commit authors and `Co-authored-by` co-authors are thanked too, except the repository owner, the `maintainers` of the configuration and bots.
 
 A line ends with the issue it closes, then the thanks with the pull request: `- **self-hosting**: Cap the storage ([#88](…)) Thanks @MicLieg ([#118](…))`. A line with neither links its pull request.
 
@@ -163,7 +165,7 @@ jobs:
       images: '[{"name": "myapp", "health": "/api/health", "port": 3000}]'
 ```
 
-**`release.yml` inputs:** `images` (below; `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none; not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing; the notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `tool-ref`. Secret: `dockerhub-token`. Secrets are passed explicitly, never with `secrets: inherit`.
+**`release.yml` inputs:** `images` (below; `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none; not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing; the notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `tool-ref`. Secrets: `dockerhub-token`, `advisory-token` (optional, see the advisory line above). Secrets are passed explicitly, never with `secrets: inherit`.
 
 **An image** is an object with `name` (the repository on GHCR, `ghcr.io/<owner>/<name>`, and on Docker Hub), `context` (default `.`), `dockerfile`, `build-args` (lines `KEY=value`; `VERSION=<tag>` is always passed), `description` and `license` (OCI labels), and its smoke test: `health` (a path on `port`, default 3000, or a full URL; must answer within `timeout` seconds, default 60) with `env` (variables) and `random-env` (names set to random values), or `smoke` (a shell command that tests `$IMAGE_REF` itself). `readme` overrides `dockerhub-readme` for the image.
 
@@ -197,5 +199,5 @@ cd release-tool && pnpm install && pnpm test && pnpm typecheck
 
 ## Not built yet
 
-- **A GitHub App** that keeps a release pull request from `dev` to `main` up to date (version, title, the notes as its description), with a `release: major` label on it for a major version, so `release:prepare` is no longer run by hand.
+- **A GitHub App** (it needs *Repository security advisories: read* for the credits of draft advisories) that keeps a release pull request from `dev` to `main` up to date (version, title, the notes as its description), with a `release: major` label on it for a major version, so `release:prepare` is no longer run by hand.
 - **Comments** "Released in vX.Y.Z" on the pull requests and issues of a release.
