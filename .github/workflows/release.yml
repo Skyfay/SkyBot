@@ -9,7 +9,7 @@
 #   4. pushes the README to Docker Hub,
 #   5. and only then publishes the GitHub release `vX.Y.Z` on an annotated tag of the built commit
 #      (message `vX.Y.Z`), with the description of the release pull request as the intro of its notes,
-#   6. and with the release bot (bot-app-id) comments "Released in vX.Y.Z" on its pull requests
+#   6. and with the release bot (bot-client-id) comments "Released in vX.Y.Z" on its pull requests
 #      and the issues they close.
 #
 # If a step fails nothing is published: fix the cause and re-run the failed jobs. With `dry-run`
@@ -57,11 +57,15 @@ on:
         type: string
         default: ""
       tool-ref:
-        description: The ref of Skyfay/SkyBot whose tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose tool runs; keep it equal to the ref in `uses:`.
         type: string
         default: v1
+      bot-client-id:
+        description: The client ID of the release bot's GitHub App; with it, the bot comments on the pull requests and issues of the release. Empty (and no bot-app-id) for no comments.
+        type: string
+        default: ""
       bot-app-id:
-        description: The id of the release bot's GitHub App; with it, the bot comments on the pull requests and issues of the release. Empty for no comments.
+        description: The app id of the release bot's GitHub App. Deprecated, for repositories without bot-client-id yet.
         type: string
         default: ""
     secrets:
@@ -69,10 +73,10 @@ on:
         description: A Docker Hub access token of dockerhub-username.
         required: false
       bot-private-key:
-        description: The private key of the release bot's GitHub App (with bot-app-id).
+        description: The private key of the release bot's GitHub App (with bot-client-id).
         required: false
       advisory-token:
-        description: A token that may read the repository's security advisories, so the credits of draft advisories are thanked (the workflow token cannot read drafts). Not needed with bot-app-id.
+        description: A token that may read the repository's security advisories, so the credits of draft advisories are thanked (the workflow token cannot read drafts). Not needed with the release bot.
         required: false
     outputs:
       release:
@@ -114,9 +118,9 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
-          path: .skybot
+          path: .skyfay-workflows
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -124,10 +128,11 @@ jobs:
           package-manager-cache: false
       # The release bot's token reads the credits of draft security advisories.
       - id: app
-        if: inputs.bot-app-id != ''
+        if: inputs.bot-client-id != '' || inputs.bot-app-id != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ inputs.bot-app-id }}
+          client-id: ${{ inputs.bot-client-id }}
+          app-id: ${{ inputs.bot-client-id == '' && inputs.bot-app-id || '' }}
           private-key: ${{ secrets.bot-private-key }}
       - id: info
         env:
@@ -143,10 +148,10 @@ jobs:
             if [ "$DRY_RUN" != "true" ]; then echo "::error::The input tag only works with dry-run."; exit 1; fi
             args+=(--tag "$TAG")
           fi
-          node .skybot/release-tool/src/cli.ts "${args[@]}"
+          node .skyfay-workflows/release-tool/src/cli.ts "${args[@]}"
       - id: matrix
         if: steps.info.outputs.release == 'true'
-        run: node .skybot/release-tool/src/images-cli.ts matrix
+        run: node .skyfay-workflows/release-tool/src/images-cli.ts matrix
         env:
           IMAGES: ${{ inputs.images }}
           PLATFORMS: ${{ inputs.platforms }}
@@ -180,11 +185,11 @@ jobs:
       # The tool lives outside the workspace, so it never ends up in the build context.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
-          path: .skybot
+          path: .skyfay-workflows
           persist-credentials: false
-      - run: mv .skybot "$RUNNER_TEMP/skybot"
+      - run: mv .skyfay-workflows "$RUNNER_TEMP/skyfay-workflows"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -215,7 +220,7 @@ jobs:
           cache-from: type=gha,scope=build-${{ matrix.image.name }}-${{ matrix.suffix }}
           cache-to: type=gha,scope=build-${{ matrix.image.name }}-${{ matrix.suffix }},mode=max
       - name: Smoke test
-        run: node "$RUNNER_TEMP/skybot/release-tool/src/images-cli.ts" smoke
+        run: node "$RUNNER_TEMP/skyfay-workflows/release-tool/src/images-cli.ts" smoke
         env:
           IMAGE_JSON: ${{ toJSON(matrix.image) }}
       - name: Login to GHCR
@@ -251,7 +256,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -374,13 +379,14 @@ jobs:
   comment:
     name: Comment on pull requests and issues
     needs: [prepare, publish]
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.release == 'true' && !inputs.dry-run && inputs.bot-app-id != '' }}
+    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.release == 'true' && !inputs.dry-run && (inputs.bot-client-id != '' || inputs.bot-app-id != '') }}
     runs-on: ubuntu-latest
     steps:
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ inputs.bot-app-id }}
+          client-id: ${{ inputs.bot-client-id }}
+          app-id: ${{ inputs.bot-client-id == '' && inputs.bot-app-id || '' }}
           private-key: ${{ secrets.bot-private-key }}
       # Fetches the tag the publish job created; private repositories need the credentials.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,15 +394,15 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
-          path: .skybot
+          path: .skyfay-workflows
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
-      - run: node .skybot/release-tool/src/cli.ts comment-release --tag "$TAG"
+      - run: node .skyfay-workflows/release-tool/src/cli.ts comment-release --tag "$TAG"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.prepare.outputs.tag }}

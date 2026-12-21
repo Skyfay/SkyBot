@@ -5,7 +5,7 @@
 #   jobs:
 #     image:
 #       name: Image
-#       uses: Skyfay/SkyBot/.github/workflows/image-pr-build.yml@v1
+#       uses: Skyfay/Workflows/.github/workflows/image-pr-build.yml@v1
 #       with:
 #         images: '[{"name": "myapp", "health": "/api/health", "port": 3000}]'
 #
@@ -24,7 +24,7 @@ on:
         type: string
         default: '["linux/amd64","linux/arm64"]'
       tool-ref:
-        description: The ref of Skyfay/SkyBot whose tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose tool runs; keep it equal to the ref in `uses:`.
         type: string
         default: v1
 
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -69,11 +69,11 @@ jobs:
       # The tool lives outside the workspace, so it never ends up in the build context.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: Skyfay/SkyBot
+          repository: Skyfay/Workflows
           ref: ${{ inputs.tool-ref }}
-          path: .skybot
+          path: .skyfay-workflows
           persist-credentials: false
-      - run: mv .skybot "$RUNNER_TEMP/skybot"
+      - run: mv .skyfay-workflows "$RUNNER_TEMP/skyfay-workflows"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -97,7 +97,7 @@ jobs:
             type=gha,scope=pr-build-${{ matrix.image.name }}-${{ matrix.suffix }}
           cache-to: type=gha,scope=pr-build-${{ matrix.image.name }}-${{ matrix.suffix }},mode=max
       - name: Smoke test
-        run: node "$RUNNER_TEMP/skybot/release-tool/src/images-cli.ts" smoke
+        run: node "$RUNNER_TEMP/skyfay-workflows/release-tool/src/images-cli.ts" smoke
         env:
           IMAGE_JSON: ${{ toJSON(matrix.image) }}
           IMAGE_REF: ${{ matrix.image.name }}:pr-${{ matrix.suffix }}

@@ -554,7 +554,7 @@ async function botCheck(dryRun: boolean): Promise<void> {
   const repo = repository()
   const appId = process.env.APP_ID
   const key = process.env.PRIVATE_KEY
-  if (!appId || !key) fail("APP_ID and PRIVATE_KEY must be set (the variable RELEASE_BOT_APP_ID and the secret RELEASE_BOT_PRIVATE_KEY).")
+  if (!appId || !key) fail("APP_ID and PRIVATE_KEY must be set (the variable RELEASE_BOT_CLIENT_ID, or RELEASE_BOT_APP_ID, and the secret RELEASE_BOT_PRIVATE_KEY).")
   const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url")
   const now = Math.floor(Date.now() / 1000)
   const unsigned = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }))}`
@@ -565,7 +565,7 @@ async function botCheck(dryRun: boolean): Promise<void> {
     fail("The private key cannot be read: paste the whole .pem file of the app (from -----BEGIN to -----END) into the secret.")
   }
   const res = await fetch(`https://api.github.com/repos/${repo}/installation`, {
-    headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "skybot-release-tool" },
+    headers: { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json", "User-Agent": "skyfay-workflows-release-tool" },
   })
   if (res.status === 401) fail("GitHub refuses the app's credentials: check that the app id and the private key belong to the same app.")
   if (res.status === 404) fail(`The app is not installed on ${repo}: install it in the app's settings (Install App) for this repository.`)

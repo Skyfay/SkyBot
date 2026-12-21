@@ -1,5 +1,5 @@
 {
-  "name": "skybot-release-tool",
+  "name": "skyfay-workflows-release-tool",
   "private": true,
   "type": "module",
   "description": "Release notes, version and pull request checks for the Skyfay repositories",
