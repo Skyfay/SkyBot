@@ -14,6 +14,8 @@ export type Category = {
   bump: Bump
   color: string
   description: string
+  /** A scope only this category may use (`deps` for dependencies); its lines do not repeat it. */
+  scope?: string
 }
 
 /** A category a repository adds, placed after the category `after` (or before the hidden ones at the end). */

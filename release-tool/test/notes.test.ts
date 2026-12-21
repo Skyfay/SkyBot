@@ -58,10 +58,18 @@ describe("labels", () => {
     expect(labelProblem({ labels: ["changelog: content"], author: "a", body: null }, config)).toBeNull()
   })
 
-  it("counts a bot's pull request without a label as internal", () => {
-    expect(sectionOf({ labels: [], author: "dependabot[bot]" }, config)).toBe("hidden")
-    expect(labelProblem({ labels: [], author: "dependabot[bot]", body: null }, config)).toBeNull()
+  it("needs a label on a bot's pull request too", () => {
+    expect(sectionOf({ labels: [], author: "dependabot[bot]" }, config)).toBe("unlabeled")
+    expect(labelProblem({ labels: [], author: "dependabot[bot]", body: null }, config)).toContain("Add one changelog label")
     expect(sectionOf({ labels: ["changelog: security"], author: "dependabot[bot]" }, config)).toMatchObject({ id: "security" })
+  })
+
+  it("lets dependency updates use the scope deps, and only them", () => {
+    const deps = ["changelog: dependencies"]
+    expect(titleProblem({ title: "deps: Update dependencies", labels: deps, author: "a" }, config)).toBeNull()
+    expect(titleProblem({ title: "deps: Update dependencies", labels: ["changelog: fix"], author: "a" }, config)).toContain("Unknown scope")
+    expect(titleProblem({ title: "deps: Update dependencies", labels: deps, author: "a" }, { ...config, scopes: [] })).toBeNull()
+    expect(sectionOf({ labels: deps, author: "a" }, config)).toMatchObject({ id: "dependencies", bump: "patch" })
   })
 
   it("asks a breaking change for its section, under any of the three names", () => {
@@ -103,12 +111,16 @@ describe("sections and bump", () => {
     pr(5, "Release v1.1.0", [], { headRef: "dev", baseRef: "main" }),
     pr(6, "account: Harden sign-in", ["security", "fix"]),
     pr(7, "packs: Add moons", ["content"]),
-    pr(8, "deps: Bump vitest", [], { author: "dependabot[bot]" }),
+    pr(8, "deps: Bump vitest", ["internal"], { author: "dependabot[bot]" }),
+    pr(9, "deps: Update dependencies", ["dependencies"]),
+    pr(10, "account: Sign in with a passkey only", ["changed"]),
+    pr(11, "admin: Drop the CSV export", ["removed"]),
   ]
 
   it("orders sections by the config with the extras in place, hides internal, bot and release pull requests", () => {
     const list = sections(prs, config, repo, "Skyfay")
-    expect(list.map((s) => s.title)).toEqual(["🔒 Security", "✨ Features", "📚 Content", "🐛 Bug Fixes", "Other Changes"])
+    expect(list.map((s) => s.title)).toEqual(["🔒 Security", "✨ Features", "📚 Content", "🔄 Changed", "🗑 Removed", "🐛 Bug Fixes", "📦 Dependencies", "Other Changes"])
+    expect(list.find((s) => s.id === "dependencies")?.entries).toEqual([`- Update dependencies ${link(9)}`])
     expect(list.flatMap((s) => s.entries).join("\n")).not.toMatch(/Tidy CI|Release|vitest/)
   })
 

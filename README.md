@@ -22,33 +22,39 @@ GitHub Releases are the only changelog. No file in the repository holds release 
 
 Each pull request gets exactly one label. All of them start with `changelog: `, so labels for issues never count.
 
-| Label | Section in the notes | Version step |
-| :--- | :--- | :--- |
-| `changelog: breaking` | ⚠️ Breaking Changes | minor |
-| `changelog: security` | 🔒 Security | patch |
-| `changelog: feature` | ✨ Features | minor |
-| `changelog: improvement` | 🚀 Improvements | minor |
-| `changelog: fix` | 🐛 Bug Fixes | patch |
-| `changelog: performance` | ⚡ Performance | patch |
-| `changelog: translations` | 🌐 Translations | patch |
-| `changelog: docs` | 📝 Documentation | patch |
-| `changelog: internal` | not listed | none |
+| Label | Section in the notes | Version step | SkyLearn | SkySend | DBackup | SkyPing | SkyChess |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `changelog: breaking` | ⚠️ Breaking Changes | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: security` | 🔒 Security | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: feature` | ✨ Features | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: improvement` | 🚀 Improvements | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: content` | 📚 Content | minor | ✓ | | | | |
+| `changelog: design` | 🎨 Design | minor | ✓ | | | | |
+| `changelog: changed` | 🔄 Changed | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: removed` | 🗑 Removed | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: fix` | 🐛 Bug Fixes | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: performance` | ⚡ Performance | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: translations` | 🌐 Translations | patch | ✓ | ✓ | | ✓ | ✓ |
+| `changelog: docs` | 📝 Documentation | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: dependencies` | 📦 Dependencies | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: internal` | not listed | none | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- A repository can add categories (SkyLearn has `changelog: content` and `changelog: design`), see the configuration below.
-- `changelog: internal` is for CI, tests, refactoring, dependency updates and follow-ups to unreleased work. Pull requests of bots (Dependabot, Renovate) without a label count as internal.
-- With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch.
+- `content` and `design` are SkyLearn's own (`extraCategories` in its `.github/release.json`); the rest are shared. `translations` is for the repositories whose app is translated: DBackup's app has one language (only its website is translated), so it does not use the label.
+- `changed` is for existing behaviour that works differently now, `removed` for a feature or option that is gone (with `## Breaking changes` and `changelog: breaking` instead when operators must act).
+- `changelog: internal` is for CI, tests, tooling, refactoring and follow-ups to unreleased work.
+- With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch. Pull requests of bots need a label like everyone else's.
 - The largest step of the listed pull requests sets the next version. **A breaking change is a minor step:** a major version is only ever chosen by hand.
 
 ### Dependency updates
 
-Dependency updates are `changelog: internal` with the scope `deps` and stay out of the release notes. Pull requests of Dependabot and other bots count as internal without a label, so they pass the check as they are; a repository can also give them the label in `.github/dependabot.yml` (`labels: ["changelog: internal"]`). Two exceptions:
+Dependencies are updated together, about once a month, in one pull request labelled `changelog: dependencies` and titled `deps: Update dependencies` (the scope `deps` belongs to this label only and is not repeated in the line). It is a normal line under 📦 Dependencies and a patch step. Two exceptions:
 
 - An update that fixes a security vulnerability gets `changelog: security`, a user-facing scope and the advisory in the title, like `self-hosting: Update sharp to fix CVE-2026-1234`.
 - An update operators notice (a new Node version in the Docker image, a raised minimum version of a database or runtime) gets `changelog: improvement`, or `changelog: breaking` with a `## Breaking changes` section when operators must act.
 
 ### Title
 
-The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `deps`, `repo`, `refactor`) without `changelog: internal`, a lower-case text, a tag in brackets and a full stop at the end. There is no length limit. Without scopes it refuses a type prefix like `feat:`.
+The title is the line in the release notes, written for the people who use the software. In a repository with scopes it starts with one: `learning: Show the due forecast` becomes `- **learning**: Show the due forecast`, and the lines of a section are grouped by scope. The check refuses a missing or unknown scope, an internal scope (`ci`, `tests`, `release`, `repo`, `refactor`) without `changelog: internal`, `deps` without `changelog: dependencies`, a lower-case text, a tag in brackets and a full stop at the end. There is no length limit. Without scopes it refuses a type prefix like `feat:`.
 
 ### Sections of the description
 
@@ -261,7 +267,7 @@ node release-tool/src/cli.ts bot-check                                 # APP_ID 
 
 - Open every pull request into `dev` with exactly one `changelog: …` label and a title `<scope>: <Text>` (scopes in the repository's `.github/release.json`), written as the change a user notices. Use `changelog: internal` for CI, tests, tooling, refactoring and follow-ups to unreleased work.
 - A `changelog: breaking` pull request needs a `## Breaking changes` section that says what breaks and what to do.
-- Dependency updates are `changelog: internal` with the scope `deps`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
+- Dependency updates go in one pull request `deps: Update dependencies` with `changelog: dependencies`, except security fixes (`changelog: security`, advisory in the title) and updates operators notice (`changelog: improvement`, or `changelog: breaking`).
 - Never tag, never create or edit a GitHub release, never write release notes or a changelog file by hand. Releases are published by `release.yml` after the release pull request is merged.
 - With the release bot, never set the version yourself: the bot's preparation pull request (`skyfay/release-next`) does it, and merging that opens the release pull request into `main`. Add `release: major` to it only when the owner asks for a major version. Never commit to `skyfay/release-next`.
 - Without the bot, to prepare a release, run `pnpm release:preview`, then `pnpm release:prepare` on `dev` and commit the version files in a pull request into `dev`. Choose `major` only when the owner asks for it.

@@ -66,15 +66,11 @@ export function isBot(login: string): boolean {
 
 export type Section = Category | "hidden" | "unlabeled"
 
-/**
- * The section of a pull request: a category, "hidden" or "unlabeled". The first category in config
- * order wins. A bot's pull request without a label is hidden: dependency updates are internal.
- */
+/** The section of a pull request: a category, "hidden" or "unlabeled". The first category in config order wins. */
 export function sectionOf(pr: Pick<PullRequest, "labels" | "author">, config: Config): Section {
   const category = config.categories.find((c) => pr.labels.includes(labelOf(config, c.id)))
   if (category) return category
   if (config.hidden.some((h) => pr.labels.includes(labelOf(config, h.id)))) return "hidden"
-  if (isBot(pr.author)) return "hidden"
   return "unlabeled"
 }
 
@@ -139,7 +135,7 @@ const TITLE_SCOPE = /^([a-z][a-z0-9-]*):\s+(.*)$/
 export function splitTitle(title: string, config: Config): { scope: string | null; text: string } {
   const t = title.trim()
   const m = TITLE_SCOPE.exec(t)
-  const known = [...config.scopes, ...config.internalScopes].some((s) => s.id === m?.[1])
+  const known = [...config.scopes, ...config.internalScopes].some((s) => s.id === m?.[1]) || config.categories.some((c) => c.scope && c.scope === m?.[1])
   return m && known ? { scope: m[1], text: m[2].trim() } : { scope: null, text: t }
 }
 
@@ -151,9 +147,13 @@ export function splitTitle(title: string, config: Config): { scope: string | nul
  */
 export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author">, config: Config): string | null {
   const t = pr.title.trim()
-  const internal = sectionOf(pr, config) === "hidden"
+  const section = sectionOf(pr, config)
+  const internal = section === "hidden"
+  const own = typeof section === "object" && section.scope ? [{ id: section.scope, description: section.title }] : []
   let text = t
-  if (config.scopes.length) {
+  const ownScope = own.length ? new RegExp(`^${own[0].id}:\\s+(.*)$`).exec(t) : null
+  if (ownScope) text = ownScope[1].trim()
+  else if (config.scopes.length) {
     const allowed = internal ? [...config.scopes, ...config.internalScopes] : config.scopes
     const list = allowed.map((s) => `\`${s.id}\``).join(", ")
     const example = `\`${config.scopes[0].id}: Show ...\``
@@ -225,6 +225,8 @@ export function thanksOf(pr: PullRequest, config: Config, owner: string): string
 /** The lines of one pull request in the notes, with its scope, the issues it closes and the thanks. */
 export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: string): string[] {
   const { scope, text: title } = splitTitle(pr.title, config)
+  const section = sectionOf(pr, config)
+  const own = typeof section === "object" ? section.scope : undefined
   const link = `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`
   // First the issues it closes, then the thanks with the pull request. A line with neither links
   // the pull request, so every line leads somewhere.
@@ -238,7 +240,8 @@ export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: 
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
   // A line of the `## Changelog` section may name its own scope; otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {
-    const s = line.scope ?? scope
+    const named = line.scope ?? scope
+    const s = named === own ? null : named
     return `- ${s ? `**${s}**: ` : ""}${line.text}${tail}`
   })
 }

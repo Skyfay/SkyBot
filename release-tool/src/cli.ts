@@ -347,7 +347,6 @@ function checkPr(): void {
   const pr = { title: api.title, body: api.body ?? "", labels: api.labels.map((l) => l.name), author: authorOf(api.user) }
   if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title)
   if ([config.devBranch, config.releaseBranch].includes(api.head.ref)) return console.log("Sync pull request: no label or title rules.")
-  if (isBot(pr.author) && !labelProblem(pr, config)) return console.log("Pull request of a bot: it counts as internal.")
   const problems = [labelProblem(pr, config), titleProblem(pr, config)].filter(Boolean)
   for (const problem of problems) console.error(`::error::${problem}`)
   if (problems.length) process.exit(1)

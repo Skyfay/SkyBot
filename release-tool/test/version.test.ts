@@ -85,7 +85,7 @@ describe("version files", () => {
 
 describe("config", () => {
   it("puts extra categories after the named one and keeps the shared order", () => {
-    expect(config.categories.map((c) => c.id)).toEqual(["breaking", "security", "feature", "improvement", "content", "design", "fix", "performance", "translations", "docs"])
+    expect(config.categories.map((c) => c.id)).toEqual(["breaking", "security", "feature", "improvement", "content", "design", "changed", "removed", "fix", "performance", "translations", "docs", "dependencies"])
     expect(config.categories.find((c) => c.id === "breaking")?.bump).toBe("minor")
   })
 
