@@ -253,21 +253,21 @@ export function thanksOf(pr: PullRequest, config: Config, owner: string): string
   return out
 }
 
-/** The lines of one pull request in the notes, with its scope, the issues it closes and the thanks. */
+/** The lines of one pull request in the notes, with its scope, its issues, advisories and number, and the thanks. */
 export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: string): string[] {
   const { scope, text: title } = splitTitle(pr.title, config)
   const section = sectionOf(pr, config)
   const own = typeof section === "object" ? section.scope : undefined
-  const link = `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`
-  // First the issues it closes, then the thanks with the pull request. A line with neither links
-  // the pull request, so every line leads somewhere.
-  const issues = [
-    ...pr.issues.map((i) => ` ([#${i.number}](${i.url}))`),
-    ...(pr.advisories ?? []).map((a) => ` ([${a.id}](${a.url}))`),
-  ].join("")
+  // `(Issue #12, GHSA-…, PR #34) Thanks @a, @b`: the issues and advisories first, the pull request
+  // always, each a link; the thanks only when there is someone to thank.
+  const issues = pr.issues.map((i) => `[#${i.number}](${i.url})`)
+  const refs = [
+    ...(issues.length ? [`${issues.length > 1 ? "Issues" : "Issue"} ${issues.join(", ")}`] : []),
+    ...(pr.advisories ?? []).map((a) => `[${a.id}](${a.url})`),
+    `PR [#${pr.number}](https://github.com/${repo}/pull/${pr.number})`,
+  ]
   const people = thanksOf(pr, config, owner)
-  const thanks = people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")} ${link}` : ""
-  const tail = issues || thanks ? `${issues}${thanks}` : ` ${link}`
+  const tail = ` (${refs.join(", ")})${people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")}` : ""}`
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
   // A line of the `## Changelog` section may name its own scope; otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {

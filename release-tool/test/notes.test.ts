@@ -218,12 +218,16 @@ describe("lines", () => {
     ])
   })
 
-  it("links the closed issue first and the pull request with the thanks", () => {
+  it("links the issues first, then the pull request, then the thanks", () => {
     expect(entriesOf(pr(118, "self-hosting: Cap the storage", ["feature"], { author: "MicLieg", issues: [issue] }), config, repo, "Skyfay")).toEqual([
-      `- **self-hosting**: Cap the storage ([#88](https://github.com/Skyfay/SkyLearn/issues/88)) Thanks @MicLieg ${link(118)}`,
+      `- **self-hosting**: Cap the storage (Issue [#88](https://github.com/Skyfay/SkyLearn/issues/88), PR [#118](https://github.com/Skyfay/SkyLearn/pull/118)) Thanks @MicLieg`,
     ])
     expect(entriesOf(pr(119, "Render HTML", ["feature"], { issues: [issue] }), config, repo, "Skyfay")).toEqual([
-      "- Render HTML ([#88](https://github.com/Skyfay/SkyLearn/issues/88))",
+      "- Render HTML (Issue [#88](https://github.com/Skyfay/SkyLearn/issues/88), PR [#119](https://github.com/Skyfay/SkyLearn/pull/119))",
+    ])
+    const two = { number: 90, url: "https://github.com/Skyfay/SkyLearn/issues/90" }
+    expect(entriesOf(pr(120, "Render HTML", ["feature"], { issues: [issue, two] }), config, repo, "Skyfay")).toEqual([
+      "- Render HTML (Issues [#88](https://github.com/Skyfay/SkyLearn/issues/88), [#90](https://github.com/Skyfay/SkyLearn/issues/90), PR [#120](https://github.com/Skyfay/SkyLearn/pull/120))",
     ])
   })
 })
@@ -234,7 +238,7 @@ describe("thanks", () => {
     const p = pr(7, "Close the leak", ["security"], { body, contributors: ["MicLieg", "skyfay", "dependabot[bot]", "micLieg"] })
     expect(thanksOf(p, config, "Skyfay")).toEqual(["MicLieg", "simonerni"])
     expect(thanksOf(pr(8, "x", ["fix"], { author: "Owner" }), { ...config, maintainers: [] }, "owner")).toEqual([])
-    expect(entriesOf(p, config, repo, "Skyfay")[0]).toMatch(/ Thanks @MicLieg, @simonerni \(\[#7\]/)
+    expect(entriesOf(p, config, repo, "Skyfay")[0]).toMatch(/ \(PR \[#7\]\([^)]+\)\) Thanks @MicLieg, @simonerni$/)
   })
 
   it("reads logins from Reported-by lines and GitHub noreply co-authors", () => {
@@ -387,12 +391,12 @@ describe("security advisories", () => {
     const p = pr(9, "account: Close the session leak", ["security"], { advisories, body: "Reported-by: @finder" })
     expect(thanksOf(p, config, "Skyfay")).toEqual(["finder"])
     expect(entriesOf(p, config, repo, "Skyfay")).toEqual([
-      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) Thanks @finder ${link(9)}`,
+      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id}), PR [#9](https://github.com/Skyfay/SkyLearn/pull/9)) Thanks @finder`,
     ])
   })
 
   it("keeps the link when the credits could not be read", () => {
     const p = pr(10, "account: Close it", ["security"], { advisories: [{ id, url: advisoryUrl(repo, id), credits: null }] })
-    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id}))`])
+    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id}), PR [#10](https://github.com/Skyfay/SkyLearn/pull/10))`])
   })
 })
