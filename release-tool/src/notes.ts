@@ -317,21 +317,35 @@ export function subtitleHeading(subtitle: string | null): string[] {
   return subtitle ? [`## ${subtitle}`, ""] : []
 }
 
-/** The body of a release: the subtitle, the notices, the sections and the Docker section. */
-export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, subtitle: string | null = null): string {
-  const out: string[] = []
+/**
+ * The free text on top of a release: the description of the release pull request without HTML
+ * comments (the bot's hint is one). Null when nothing is left.
+ */
+export function releaseIntro(body: string | null): string | null {
+  const text = withoutComments(body ?? "").trim()
+  return text || null
+}
+
+/**
+ * The body of a release: the subtitle, the intro the owner wrote, the notices, then "What's
+ * Changed" with the sections and the Docker section.
+ */
+export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, subtitle: string | null = null, intro: string | null = null): string {
+  const out: string[] = [...subtitleHeading(subtitle)]
+  if (intro) out.push(intro, "")
   for (const n of notesOnTop) out.push(n, "")
+  if (list.length) out.push("## What's Changed", "")
   for (const s of list) out.push(`### ${s.title}`, "", ...s.entries, "")
+  if (!list.length) out.push("Maintenance release without user-facing changes.", "")
   const docker = dockerSection(version, config.docker)
   if (docker) out.push(docker)
-  if (!out.length) out.push("Maintenance release without user-facing changes.")
-  return [...subtitleHeading(subtitle), ...out].join("\n").trimEnd() + "\n"
+  return out.join("\n").trimEnd() + "\n"
 }
 
 /** The body of the first release: the subtitle, a hand-written overview and the Docker section. */
-export function renderInitialBody(overview: string, version: string, config: Config, subtitle: string | null = null): string {
+export function renderInitialBody(overview: string, version: string, config: Config, subtitle: string | null = null, intro: string | null = null): string {
   const docker = dockerSection(version, config.docker)
-  return `${subtitle ? `## ${subtitle}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
+  return `${subtitle ? `## ${subtitle}\n\n` : ""}${intro ? `${intro}\n\n` : ""}${overview.trim()}\n${docker ? `\n${docker}\n` : ""}`
 }
 
 /**

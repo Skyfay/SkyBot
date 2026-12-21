@@ -29,6 +29,7 @@ import {
   PREPARE_MARKER,
   releasedComment,
   RELEASED_MARKER,
+  RELEASE_PULL_HINT,
   releasePullRequestTitle,
   type Override,
 } from "./bot.ts"
@@ -45,6 +46,7 @@ import {
   mergedPullRequests,
   notices,
   pullRequestOfMerge,
+  releaseIntro,
   releaseTitle,
   renderBody,
   tagMessage,
@@ -205,10 +207,10 @@ type Notes = { version: string; title: string; body: string; subtitle: string | 
  * The notes of `version` from the pull requests merged after `since` up to `head`. Without `since`
  * (no earlier release) the overview in `initialRelease`, or every merged pull request without one.
  */
-function notesFor(repo: string, version: string, since: string | null, head: string, subtitle: string | null): Notes {
+function notesFor(repo: string, version: string, since: string | null, head: string, subtitle: string | null, intro: string | null = null): Notes {
   if (!since && config.initialRelease) {
     const overview = fs.readFileSync(path.join(root, config.initialRelease), "utf8")
-    return { version, title: releaseTitle(version), subtitle, autoSubtitle: null, body: renderInitialBody(overview, version, config, subtitle), prs: [], since }
+    return { version, title: releaseTitle(version), subtitle, autoSubtitle: null, body: renderInitialBody(overview, version, config, subtitle, intro), prs: [], since }
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
@@ -222,7 +224,7 @@ function notesFor(repo: string, version: string, since: string | null, head: str
     title: releaseTitle(version),
     subtitle: subtitle ?? auto,
     autoSubtitle: auto,
-    body: renderBody(list, notices(prs, config), version, config, subtitle ?? auto),
+    body: renderBody(list, notices(prs, config), version, config, subtitle ?? auto, intro),
     prs,
     since,
   }
@@ -312,15 +314,18 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   const subject = run("git", ["log", "-1", "--format=%s", head])
   const prNumber = pullRequestOfMerge(subject)
   let subtitle: string | null = null
+  let intro: string | null = null
   if (prNumber) {
-    const title = gh<ApiPull>([`repos/${repo}/pulls/${prNumber}`]).title
+    const { title, body } = gh<ApiPull>([`repos/${repo}/pulls/${prNumber}`])
+    intro = releaseIntro(body)
+    if (intro) summary(`Intro from the description of #${prNumber}.`)
     const named = versionFromPullRequestTitle(title)
     if (named && named !== version) console.log(`::warning::The release pull request #${prNumber} names ${named}, the version file ${version}; the version file wins.`)
     subtitle = subtitleFromPullRequestTitle(title)
     if (subtitle) summary(`Subtitle from the title of #${prNumber}: ${subtitle}`)
   }
 
-  const notes = notesFor(repo, version, previousTag(all, version), head, subtitle)
+  const notes = notesFor(repo, version, previousTag(all, version), head, subtitle, intro)
   const docker = dockerTags(version)
   const tag = `v${version}`
   const dir = path.resolve(root, out)
@@ -345,7 +350,7 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
 function checkPr(): void {
   const { pull_request: api } = event<{ pull_request: ApiPull }>()
   const pr = { title: api.title, body: api.body ?? "", labels: api.labels.map((l) => l.name), author: authorOf(api.user) }
-  if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title)
+  if (api.head.ref === config.devBranch && api.base.ref === config.releaseBranch) return checkReleasePr(api.title, api.body)
   if ([config.devBranch, config.releaseBranch].includes(api.head.ref)) return console.log("Sync pull request: no label or title rules.")
   const problems = [labelProblem(pr, config), titleProblem(pr, config)].filter(Boolean)
   for (const problem of problems) console.error(`::error::${problem}`)
@@ -354,7 +359,7 @@ function checkPr(): void {
 }
 
 /** A release pull request needs a version above the last tag; its title may name the subtitle. */
-function checkReleasePr(title: string): void {
+function checkReleasePr(title: string, body: string | null): void {
   const all = tags()
   const version = currentVersion()
   const last = highestTag(all)
@@ -365,6 +370,7 @@ function checkReleasePr(title: string): void {
   const subtitle = subtitleFromPullRequestTitle(title)
   summary(`Release pull request for v${version}.`)
   summary(subtitle ? `Release ${releaseTitle(version)} with the subtitle: ${subtitle}` : `Release ${releaseTitle(version)} with the automatic subtitle (\`pnpm release:preview\` shows it); write \`Release - <subtitle>\` to choose it.`)
+  summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes, under the subtitle." : "No intro: text in the description of this pull request would go on top of the release notes.")
 }
 
 // ── Release bot ─────────────────────────────────────────────
@@ -504,7 +510,7 @@ function openReleasePull(repo: string, version: string, all: string[], dryRun: b
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   const title = releasePullRequestTitle(notes.subtitle)
   if (dryRun) return summary(`Would open the release pull request ${config.devBranch} → ${config.releaseBranch} for ${version}: ${title}`)
-  const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: "", head: config.devBranch, base: config.releaseBranch })
+  const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: RELEASE_PULL_HINT, head: config.devBranch, base: config.releaseBranch })
   summary(`Opened the release pull request ${created.html_url}: ${title}`)
 }
 

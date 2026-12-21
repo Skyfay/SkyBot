@@ -8,7 +8,8 @@
 #      Docker Hub (`vX.Y.Z`, `latest`, `vX`; a prerelease `vX.Y.Z-beta.N` and `beta` only),
 #   4. pushes the README to Docker Hub,
 #   5. and only then publishes the GitHub release `vX.Y.Z` on an annotated tag of the built commit
-#      (message `vX.Y.Z - <subtitle>`), the subtitle as the heading on top of its notes,
+#      (message `vX.Y.Z - <subtitle>`), the subtitle as the heading on top of its notes and the
+#      description of the release pull request as their intro,
 #   6. and with the release bot (bot-app-id) comments "Released in vX.Y.Z" on its pull requests
 #      and the issues they close.
 #

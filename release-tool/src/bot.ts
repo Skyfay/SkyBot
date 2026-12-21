@@ -60,6 +60,9 @@ export function plan(devVersion: string, tags: string[], next: string | null): P
   return { prepare: next, releasePr: pending }
 }
 
+/** The description the bot gives the pull request dev → main: only a hint, which the release leaves out. */
+export const RELEASE_PULL_HINT = "<!-- Optional: text written here (Markdown, English) appears at the top of the release notes, under the subtitle. The title after `Release - ` is the subtitle. -->\n"
+
 /** The title of the pull request dev → main: `Release - <subtitle>`, or `Release` for the automatic title. */
 export function releasePullRequestTitle(subtitle: string | null): string {
   return subtitle ? `Release - ${subtitle}` : "Release"

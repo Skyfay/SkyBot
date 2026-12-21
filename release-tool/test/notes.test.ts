@@ -16,6 +16,7 @@ import {
   parseReleasePullRequestTitle,
   pullRequestOfMerge,
   releaseTitle,
+  releaseIntro,
   renderBody,
   tagMessage,
   renderInitialBody,
@@ -29,6 +30,7 @@ import {
   versionFromPullRequestTitle,
   withoutComments,
 } from "../src/notes.ts"
+import { RELEASE_PULL_HINT } from "../src/bot.ts"
 import { config, link, pr, repo } from "./helpers.ts"
 
 describe("merge commits", () => {
@@ -233,6 +235,8 @@ describe("release body", () => {
       [
         "> ⚠️ **Before updating:** Back up.",
         "",
+        "## What's Changed",
+        "",
         "### ✨ Features",
         "",
         `- **packs**: Add flags ${link(2)}`,
@@ -256,9 +260,19 @@ describe("release body", () => {
   it("starts with the subtitle as a heading", () => {
     const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
     const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "Flags and more")
-    expect(body).toBe(["## Flags and more", "", "> ⚠️ **Before updating:** Back up.", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(body).toBe(["## Flags and more", "", "> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    const withIntro = renderBody(list, [], "1.2.0", { ...config, docker: null }, "Flags and more", "A big one.\n\nRead this first.")
+    expect(withIntro).toBe(["## Flags and more", "", "A big one.", "", "Read this first.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello", "Welcome.")).toBe("## Hello\n\nWelcome.\n\nFirst version.\n")
     expect(renderBody([], [], "1.0.1", { ...config, docker: null }, null)).toBe("Maintenance release without user-facing changes.\n")
     expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Hello")).toBe("## Hello\n\nFirst version.\n")
+  })
+
+  it("takes the intro from the release pull request without comments", () => {
+    expect(releaseIntro(null)).toBeNull()
+    expect(releaseIntro("<!-- Optional: text -->\n")).toBeNull()
+    expect(releaseIntro("<!-- hint -->\nThis release moves the data.\n")).toBe("This release moves the data.")
+    expect(releaseIntro(RELEASE_PULL_HINT)).toBeNull()
   })
 
   it("says so when nothing is listed and there is no image", () => {
