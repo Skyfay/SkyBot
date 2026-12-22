@@ -106,7 +106,7 @@ The bot is a GitHub App owned by the account of the repositories (Skyfay's is *S
 
 1. Create the app (Settings > Developer settings > GitHub Apps), without a webhook, with these repository permissions: **Contents** read and write, **Pull requests** read and write, **Issues** read and write, **Workflows** read and write (the preparation branch follows `dev`, which may change workflow files), **Repository security advisories** read (the credits of draft advisories), Metadata read. Generate a private key.
 2. Install it on each repository that uses the flow.
-3. In each repository, set the variable `RELEASE_BOT_CLIENT_ID` (the app's client ID, on its settings page) and the secret `RELEASE_BOT_PRIVATE_KEY` (the whole `.pem` file). The older `app-id`/`bot-app-id` inputs with a variable `RELEASE_BOT_APP_ID` still work, but `actions/create-github-app-token` deprecates them.
+3. In each repository, set the variable `RELEASE_BOT_CLIENT_ID` (the app's client ID, on its settings page) and the secret `RELEASE_BOT_PRIVATE_KEY` (the whole `.pem` file). The older `app-id`/`bot-app-id` inputs with a variable `RELEASE_BOT_APP_ID` still work; they are handed to the action as its client ID, which takes an app id as well.
 4. Call `release-pr.yml` as below and pass `bot-client-id` and `bot-private-key` to `release.yml` for the comments. Actions > Release bot > Run workflow with dry run checks the installation and permissions and prints what the bot would do.
 
 Rules the bot keeps:

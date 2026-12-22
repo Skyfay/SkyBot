@@ -131,8 +131,8 @@ jobs:
         if: inputs.bot-client-id != '' || inputs.bot-app-id != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ inputs.bot-client-id }}
-          app-id: ${{ inputs.bot-client-id == '' && inputs.bot-app-id || '' }}
+          # Either one as client-id: the action's deprecated app-id input warns even when empty.
+          client-id: ${{ inputs.bot-client-id || inputs.bot-app-id }}
           private-key: ${{ secrets.bot-private-key }}
       - id: info
         env:
@@ -385,8 +385,8 @@ jobs:
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ inputs.bot-client-id }}
-          app-id: ${{ inputs.bot-client-id == '' && inputs.bot-app-id || '' }}
+          # Either one as client-id: the action's deprecated app-id input warns even when empty.
+          client-id: ${{ inputs.bot-client-id || inputs.bot-app-id }}
           private-key: ${{ secrets.bot-private-key }}
       # Fetches the tag the publish job created; private repositories need the credentials.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
