@@ -285,6 +285,22 @@ describe("release body", () => {
     expect(dockerSection("1.0.0", null)).toBeNull()
   })
 
+  it("gives labelled images a line each, unlabelled ones share a line", () => {
+    const docker = { images: [{ image: "ghcr.io/skyfay/skyping", label: "Web app" }, { image: "ghcr.io/skyfay/skyping-netd", label: "Lookup service" }, "ghcr.io/skyfay/a", "ghcr.io/skyfay/b"], platforms: ["linux/amd64"] }
+    expect(dockerSection("1.4.0", docker)).toBe(
+      [
+        "### 🐳 Docker",
+        "",
+        "- **Web app**: `ghcr.io/skyfay/skyping:v1.4.0`",
+        "- **Lookup service**: `ghcr.io/skyfay/skyping-netd:v1.4.0`",
+        "- **Images**: `ghcr.io/skyfay/a:v1.4.0`, `ghcr.io/skyfay/b:v1.4.0`",
+        "- **Also tagged as**: `latest`, `v1`",
+        "- **Platforms**: linux/amd64",
+      ].join("\n"),
+    )
+    expect(dockerSection("1.4.0", { images: [{ image: "ghcr.io/skyfay/skychess-node", label: "Analysis node" }], platforms: [] })).toBe("### 🐳 Docker\n\n- **Analysis node**: `ghcr.io/skyfay/skychess-node:v1.4.0`\n- **Also tagged as**: `latest`, `v1`")
+  })
+
   it("starts with the intro, never with a heading of its own", () => {
     const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
     const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null })

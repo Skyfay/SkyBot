@@ -329,15 +329,23 @@ export function notices(prs: PullRequest[], config: Config): string[] {
   })
 }
 
-/** The Docker section at the end of a release body: the image of the version, its other tags and the platforms. */
+/**
+ * The Docker section at the end of a release body: the images of the version, their other tags and
+ * the platforms. Labelled images get a line each (`- **Lookup service**: \`…:v1.2.0\``), unlabelled
+ * ones share one line.
+ */
 export function dockerSection(version: string, docker: Config["docker"]): string | null {
   if (!docker || !docker.images.length) return null
   const [tag, ...others] = dockerTags(version)
-  const images = docker.images.map((image) => `\`${image}:${tag}\``).join(", ")
+  const list = docker.images.map((i) => (typeof i === "string" ? { image: i, label: undefined } : i))
+  const ref = (image: string) => `\`${image}:${tag}\``
+  const labelled = list.filter((i) => i.label)
+  const plain = list.filter((i) => !i.label)
   return [
     "### 🐳 Docker",
     "",
-    `- **${docker.images.length > 1 ? "Images" : "Image"}**: ${images}`,
+    ...labelled.map((i) => `- **${i.label}**: ${ref(i.image)}`),
+    ...(plain.length ? [`- **${plain.length > 1 ? "Images" : "Image"}**: ${plain.map((i) => ref(i.image)).join(", ")}`] : []),
     `- **Also tagged as**: ${others.map((t) => `\`${t}\``).join(", ")}`,
     ...(docker.platforms.length ? [`- **Platforms**: ${docker.platforms.join(", ")}`] : []),
   ].join("\n")

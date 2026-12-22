@@ -28,6 +28,12 @@ export type Scope = { id: string; description: string }
 /** A file that carries the version. Without a pattern the first `"version": "..."` of the file; with one, its first capture group. */
 export type VersionFile = string | { path: string; pattern?: string }
 
+/**
+ * An image named in the Docker section of the notes: its full name (`ghcr.io/skyfay/app`), or the
+ * name with a label (`{ "image": "ghcr.io/skyfay/app-netd", "label": "Lookup service" }`).
+ */
+export type DockerImage = string | { image: string; label?: string }
+
 export type Config = {
   labelPrefix: string
   categories: Category[]
@@ -52,7 +58,7 @@ export type Config = {
   /** Whether `X.Y.Z-beta.N` releases are allowed. */
   prerelease: boolean
   /** The Docker section at the end of the notes: images on Docker Hub (or any registry) and platforms. Null for none. */
-  docker: { images: string[]; platforms: string[] } | null
+  docker: { images: DockerImage[]; platforms: string[] } | null
   /** A file with the notes of the first release (when the repository has no tag yet). Null lists the merged pull requests instead. */
   initialRelease: string | null
 }
