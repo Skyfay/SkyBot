@@ -92,8 +92,9 @@ jobs:
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ inputs.client-id }}
-          app-id: ${{ inputs.client-id == '' && inputs.app-id || '' }}
+          # The action takes an app id as well as a client ID here. Passing its deprecated app-id
+          # input at all, even empty, shows a deprecation warning, so it gets either one as client-id.
+          client-id: ${{ inputs.client-id || inputs.app-id }}
           private-key: ${{ secrets.app-private-key }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
