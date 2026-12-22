@@ -1,13 +1,15 @@
 // The image steps of the workflows, configured through environment variables:
 //
-//   node release-tool/src/images-cli.ts matrix      IMAGES, PLATFORMS, GITHUB_REPOSITORY_OWNER, DOCKERHUB_NAMESPACE
+//   node release-tool/src/images-cli.ts matrix      IMAGES, PLATFORMS, GITHUB_REPOSITORY_OWNER, DOCKERHUB_NAMESPACE, PRERELEASE
 //   node release-tool/src/images-cli.ts smoke       IMAGE_JSON, IMAGE_REF
-//   node release-tool/src/images-cli.ts manifests   IMAGES, PLATFORMS, REGISTRY, TAG, DOCKER_TAGS, DOCKERHUB_NAMESPACE
+//   node release-tool/src/images-cli.ts manifests   IMAGES, PLATFORMS, REGISTRY, TAG, DOCKER_TAGS, DOCKERHUB_NAMESPACE, PRERELEASE
+//
+// PRERELEASE (`true` for a prerelease) leaves out the images marked `stable-only`.
 
 import { execFileSync, spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import fs from "node:fs"
-import { imageMatrix, manifestCommands, parseImages, smokePlan, type Image } from "./images.ts"
+import { imageMatrix, manifestCommands, parseImages, readmeImages, releaseImages, smokePlan, type Image } from "./images.ts"
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback
@@ -29,11 +31,18 @@ function platforms(): string[] {
   return list as string[]
 }
 
+function prerelease(): boolean {
+  return env("PRERELEASE", "false") === "true"
+}
+
 function matrix(): void {
-  const images = parseImages(env("IMAGES", "[]"))
+  const images = releaseImages(parseImages(env("IMAGES", "[]")), prerelease())
   output({
     matrix: JSON.stringify(imageMatrix(images, platforms())),
     count: String(images.length),
+    // The images whose README goes to Docker Hub (a JSON list for the readme job's matrix).
+    readme: JSON.stringify(readmeImages(images)),
+    "readme-count": String(readmeImages(images).length),
     registry: `ghcr.io/${env("GITHUB_REPOSITORY_OWNER").toLowerCase()}`,
     // Image references are lower case, GitHub owners need not be.
     dockerhub: env("DOCKERHUB_NAMESPACE", "").trim().toLowerCase(),
@@ -70,7 +79,7 @@ async function smoke(): Promise<void> {
 function manifests(): void {
   const tags = env("DOCKER_TAGS").split(/\s+/).filter(Boolean)
   const namespace = env("DOCKERHUB_NAMESPACE", "").trim().toLowerCase()
-  for (const args of manifestCommands(parseImages(env("IMAGES")), platforms(), env("REGISTRY"), env("TAG"), tags, namespace || null)) {
+  for (const args of manifestCommands(releaseImages(parseImages(env("IMAGES")), prerelease()), platforms(), env("REGISTRY"), env("TAG"), tags, namespace || null)) {
     console.log(`docker ${args.join(" ")}`)
     execFileSync("docker", args, { stdio: "inherit" })
   }

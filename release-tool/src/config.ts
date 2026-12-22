@@ -30,9 +30,11 @@ export type VersionFile = string | { path: string; pattern?: string }
 
 /**
  * An image named in the Docker section of the notes: its full name (`ghcr.io/skyfay/app`), or the
- * name with a label (`{ "image": "ghcr.io/skyfay/app-netd", "label": "Lookup service" }`).
+ * name with a label (`{ "image": "ghcr.io/skyfay/app-netd", "label": "Lookup service" }`). `tag`
+ * names an image that carries one fixed tag instead of the release's tags (`{ "image":
+ * "skyfay/app", "label": "CI Image", "tag": "ci" }`); `stableOnly` leaves it out of prereleases.
  */
-export type DockerImage = string | { image: string; label?: string }
+export type DockerImage = string | { image: string; label?: string; tag?: string; stableOnly?: boolean }
 
 export type Config = {
   labelPrefix: string

@@ -1,7 +1,7 @@
 // Pure parts of the release notes: which pull requests count, how they read, the bump, the title
 // and the release body. Everything that talks to git or GitHub is in cli.ts.
 
-import { labelOf, type Bump, type Category, type Config } from "./config.ts"
+import { labelOf, type Bump, type Category, type Config, type DockerImage } from "./config.ts"
 import { dockerTags, nextVersion } from "./version.ts"
 
 export type PullRequest = {
@@ -337,16 +337,23 @@ export function notices(prs: PullRequest[], config: Config): string[] {
 export function dockerSection(version: string, docker: Config["docker"]): string | null {
   if (!docker || !docker.images.length) return null
   const [tag, ...others] = dockerTags(version)
-  const list = docker.images.map((i) => (typeof i === "string" ? { image: i, label: undefined } : i))
+  const prerelease = version.includes("-")
+  const all = docker.images.map((i) => (typeof i === "string" ? { image: i } : i) as Exclude<DockerImage, string>)
+  const list = all.filter((i) => !(prerelease && i.stableOnly))
   const ref = (image: string) => `\`${image}:${tag}\``
-  const labelled = list.filter((i) => i.label)
-  const plain = list.filter((i) => !i.label)
+  // Images with a fixed tag (a CI helper, say) come after the release's tags, which they do not carry.
+  const versioned = list.filter((i) => !i.tag)
+  const fixed = list.filter((i) => i.tag)
+  const labelled = versioned.filter((i) => i.label)
+  const plain = versioned.filter((i) => !i.label)
+  if (!versioned.length && !fixed.length) return null
   return [
     "### 🐳 Docker",
     "",
     ...labelled.map((i) => `- **${i.label}**: ${ref(i.image)}`),
     ...(plain.length ? [`- **${plain.length > 1 ? "Images" : "Image"}**: ${plain.map((i) => ref(i.image)).join(", ")}`] : []),
-    `- **Also tagged as**: ${others.map((t) => `\`${t}\``).join(", ")}`,
+    ...(versioned.length ? [`- **Also tagged as**: ${others.map((t) => `\`${t}\``).join(", ")}`] : []),
+    ...fixed.map((i) => `- **${i.label ?? "Image"}**: \`${i.image}:${i.tag}\``),
     ...(docker.platforms.length ? [`- **Platforms**: ${docker.platforms.join(", ")}`] : []),
   ].join("\n")
 }

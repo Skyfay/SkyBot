@@ -301,6 +301,21 @@ describe("release body", () => {
     expect(dockerSection("1.4.0", { images: [{ image: "ghcr.io/skyfay/skychess-node", label: "Analysis node" }], platforms: [] })).toBe("### 🐳 Docker\n\n- **Analysis node**: `ghcr.io/skyfay/skychess-node:v1.4.0`\n- **Also tagged as**: `latest`, `v1`")
   })
 
+  it("lists an image with a fixed tag after the release's tags, and leaves a stable-only one out of prereleases", () => {
+    const docker = { images: ["skyfay/dbackup", { image: "skyfay/dbackup", label: "CI Image", tag: "ci", stableOnly: true }], platforms: ["linux/amd64", "linux/arm64"] }
+    expect(dockerSection("5.2.0", docker)).toBe(
+      [
+        "### 🐳 Docker",
+        "",
+        "- **Image**: `skyfay/dbackup:v5.2.0`",
+        "- **Also tagged as**: `latest`, `v5`",
+        "- **CI Image**: `skyfay/dbackup:ci`",
+        "- **Platforms**: linux/amd64, linux/arm64",
+      ].join("\n"),
+    )
+    expect(dockerSection("5.2.0-beta.1", docker)).not.toContain("CI Image")
+  })
+
   it("starts with the intro, never with a heading of its own", () => {
     const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
     const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null })

@@ -108,6 +108,8 @@ jobs:
       docker-tags: ${{ steps.info.outputs.docker-tags }}
       matrix: ${{ steps.matrix.outputs.matrix }}
       count: ${{ steps.matrix.outputs.count }}
+      readme: ${{ steps.matrix.outputs.readme }}
+      readme-count: ${{ steps.matrix.outputs.readme-count }}
       registry: ${{ steps.matrix.outputs.registry }}
       dockerhub: ${{ steps.matrix.outputs.dockerhub }}
     steps:
@@ -155,6 +157,7 @@ jobs:
         env:
           IMAGES: ${{ inputs.images }}
           PLATFORMS: ${{ inputs.platforms }}
+          PRERELEASE: ${{ steps.info.outputs.prerelease }}
           DOCKERHUB_NAMESPACE: ${{ inputs.dockerhub-username != '' && (inputs.dockerhub-namespace || github.repository_owner) || '' }}
       - if: steps.info.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -177,7 +180,7 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
-      IMAGE_REF: ${{ needs.prepare.outputs.registry }}/${{ matrix.image.name }}:${{ needs.prepare.outputs.tag }}-${{ matrix.suffix }}
+      IMAGE_REF: ${{ needs.prepare.outputs.registry }}/${{ matrix.repository }}:${{ needs.prepare.outputs.tag }}-${{ matrix.stage }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,16 +288,18 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           DOCKER_TAGS: ${{ needs.prepare.outputs.docker-tags }}
           DOCKERHUB_NAMESPACE: ${{ needs.prepare.outputs.dockerhub }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
 
   # ── README on Docker Hub ────────────────────────────────────
   readme:
     name: Docker Hub README (${{ matrix.image.name }})
     needs: [prepare, manifest]
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.release == 'true' && !inputs.dry-run && needs.prepare.outputs.prerelease != 'true' && inputs.dockerhub-username != '' && needs.prepare.outputs.count != '0' }}
+    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.release == 'true' && !inputs.dry-run && needs.prepare.outputs.prerelease != 'true' && inputs.dockerhub-username != '' && needs.prepare.outputs.readme-count != '0' && needs.prepare.outputs.readme-count != '' }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: ${{ fromJSON(inputs.images) }}
+        # Not the images with fixed tags: they share the page of another image's repository.
+        image: ${{ fromJSON(needs.prepare.outputs.readme) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -322,7 +327,7 @@ jobs:
         with:
           username: ${{ inputs.dockerhub-username }}
           password: ${{ secrets.dockerhub-token }}
-          repository: ${{ needs.prepare.outputs.dockerhub }}/${{ matrix.image.name }}
+          repository: ${{ needs.prepare.outputs.dockerhub }}/${{ matrix.image.repository || matrix.image.name }}
           readme-filepath: ${{ steps.file.outputs.path }}
           enable-url-completion: true
 
