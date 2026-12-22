@@ -1,5 +1,5 @@
 // The Docker images of the image workflows: the build matrix, the smoke test and the manifests.
-// Pure functions; images-cli.ts runs them.
+// Pure functions, images-cli.ts runs them.
 
 /** One entry of the `images` input of release.yml and image-pr-build.yml. */
 export type Image = {
@@ -13,7 +13,7 @@ export type Image = {
   "stable-only"?: boolean
   context?: string
   dockerfile?: string
-  /** Extra build arguments, one `KEY=value` per line; `VERSION=<tag>` is always passed. */
+  /** Extra build arguments, one `KEY=value` per line, `VERSION=<tag>` is always passed. */
   "build-args"?: string
   /** The OCI description and licence labels. */
   description?: string
@@ -26,7 +26,7 @@ export type Image = {
   env?: Record<string, string>
   /** ...and these set to a random value each (secrets the app needs to start). */
   "random-env"?: string[]
-  /** Or a shell command that tests the image itself; it gets IMAGE_REF. */
+  /** Or a shell command that tests the image itself, it gets IMAGE_REF. */
   smoke?: string
   /** The README pushed to Docker Hub for this image, instead of the workflow's `dockerhub-readme`. */
   readme?: string

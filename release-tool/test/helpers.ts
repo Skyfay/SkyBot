@@ -11,7 +11,7 @@ export const config: Config = mergeConfig(
   JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures/release.json"), "utf8")) as RepositoryConfig,
 )
 
-/** A pull request; labels without a space get the `changelog: ` prefix. */
+/** A pull request, labels without a space get the `changelog: ` prefix. */
 export function pr(number: number, title: string, labels: string[], extra: Partial<PullRequest> = {}): PullRequest {
   const prefixed = labels.map((l) => (l.includes(" ") ? l : `changelog: ${l}`))
   return { number, title, body: null, labels: prefixed, author: "Skyfay", contributors: [], issues: [], headRef: `skyfay/b${number}`, baseRef: "dev", ...extra }

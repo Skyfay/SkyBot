@@ -33,6 +33,7 @@ A repository may add labels of its own (`extraCategories` in `.github/release.js
 - The scope comes from `scopes` in `.github/release.json`. The internal scopes `ci`, `tests`, `release`, `repo` and `refactor` go only with `changelog: internal`, and `deps` only with `changelog: dependencies`.
 - Write the text as the change a user notices, starting with a capital letter, with no full stop, no type prefix (`feat:`) and no tag in brackets.
 - In a repository without scopes, the title is the text alone.
+- No semicolon (`;`) in a title, a description, release notes or documentation. Use a comma or split the sentence.
 
 The check (`Changelog / Label and title`) fails until the label and the title are right.
 
@@ -112,5 +113,6 @@ The notes are, in this order:
 
 - Tag, create, edit or delete a GitHub release, or move a tag.
 - Write release notes or a changelog file by hand. GitHub Releases are the only changelog.
+- Use a semicolon in prose: titles, descriptions, notes, comments and documentation take a comma or a new sentence.
 - Edit the version files outside the bot's preparation pull request. Without the bot, use `pnpm release:prepare` in a pull request into `dev`.
 - Merge pull requests that publish something (the preparation and release pull requests), unless the owner asks.

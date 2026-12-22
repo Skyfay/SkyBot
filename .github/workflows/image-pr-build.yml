@@ -24,7 +24,7 @@ on:
         type: string
         default: '["linux/amd64","linux/arm64"]'
       tool-ref:
-        description: The ref of Skyfay/Workflows whose tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose tool runs, keep it equal to the ref in `uses:`.
         type: string
         default: v1
 

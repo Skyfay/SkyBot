@@ -14,7 +14,7 @@ export type Category = {
   bump: Bump
   color: string
   description: string
-  /** A scope only this category may use (`deps` for dependencies); its lines do not repeat it. */
+  /** A scope only this category may use (`deps` for dependencies), its lines do not repeat it. */
   scope?: string
 }
 
@@ -25,14 +25,14 @@ export type Hidden = { id: string; color: string; description: string }
 
 export type Scope = { id: string; description: string }
 
-/** A file that carries the version. Without a pattern the first `"version": "..."` of the file; with one, its first capture group. */
+/** A file that carries the version. Without a pattern the first `"version": "..."` of the file, with one, its first capture group. */
 export type VersionFile = string | { path: string; pattern?: string }
 
 /**
  * An image named in the Docker section of the notes: its full name (`ghcr.io/skyfay/app`), or the
  * name with a label (`{ "image": "ghcr.io/skyfay/app-netd", "label": "Lookup service" }`). `tag`
  * names an image that carries one fixed tag instead of the release's tags (`{ "image":
- * "skyfay/app", "label": "CI Image", "tag": "ci" }`); `stableOnly` leaves it out of prereleases.
+ * "skyfay/app", "label": "CI Image", "tag": "ci" }`), `stableOnly` leaves it out of prereleases.
  */
 export type DockerImage = string | { image: string; label?: string; tag?: string; stableOnly?: boolean }
 
@@ -55,7 +55,7 @@ export type Config = {
   /** The branch releases are merged into, and the branch work is merged into. */
   releaseBranch: string
   devBranch: string
-  /** The files that carry the version; the first one is where the current version is read. */
+  /** The files that carry the version, the first one is where the current version is read. */
   versionFiles: VersionFile[]
   /** Whether `X.Y.Z-beta.N` releases are allowed. */
   prerelease: boolean
@@ -67,7 +67,7 @@ export type Config = {
 
 export type RepositoryConfig = Partial<Omit<Config, "categories">> & {
   extraCategories?: ExtraCategory[]
-  /** Replaces the shared categories completely; rarely needed. */
+  /** Replaces the shared categories completely, rarely needed. */
   categories?: Category[]
 }
 
