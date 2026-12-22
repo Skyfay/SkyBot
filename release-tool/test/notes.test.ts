@@ -47,6 +47,20 @@ describe("merge commits", () => {
     expect(pullRequestOfMerge("Merge pull request #12 from Skyfay/dev")).toBe(12)
     expect(pullRequestOfMerge("Add flags")).toBeNull()
   })
+
+  it("reads the pull request title as the subject of a merge commit", () => {
+    expect(
+      mergedPullRequests([
+        "Release (#250)",
+        "Restore files of older backups by the size their entry holds (#246)",
+        "Merge branch 'main' into dev",
+        "Merge pull request #243 from Skyfay/skyfay/health-pacing",
+        "Show Cloudflare D1 in the banner (#241)",
+      ]),
+    ).toEqual([241, 243, 246, 250])
+    expect(pullRequestOfMerge("Release (#250)")).toBe(250)
+    expect(pullRequestOfMerge("Add flags (#12) to the list")).toBeNull()
+  })
 })
 
 describe("labels", () => {
