@@ -92,7 +92,7 @@ Every key is optional; the shared defaults are in [`release-tool/defaults.json`]
 | `maintainers` | GitHub logins never thanked, besides the repository owner. |
 | `versionFiles` | The files that carry the version; the first one is read. A plain path replaces the first `"version": "…"`, a `pattern` its first capture group. |
 | `prerelease` | Whether `X.Y.Z-beta.N` releases are allowed. |
-| `docker` | The images and platforms named in the 🐳 Docker section of the notes; `null` for none. |
+| `docker` | The images and platforms named in the 🐳 Docker section of the notes; `null` for none. An image is its full name (`ghcr.io/skyfay/myapp`) or `{ "image": "ghcr.io/skyfay/myapp-worker", "label": "Worker" }`: labelled images get a line each, the others share an `Images` line. List every image the release builds. |
 | `initialRelease` | The notes of the first release. |
 | `releaseBranch`, `devBranch` | `main` and `dev` unless set. |
 | `categories` | Replaces the shared categories completely. Rarely needed. |
