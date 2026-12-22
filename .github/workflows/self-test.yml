@@ -41,3 +41,35 @@ jobs:
       images: '[{"name": "workflows-fixture", "context": "release-tool/test/fixtures/image", "health": "/health", "port": 8080, "timeout": 30}]'
       platforms: '["linux/amd64","linux/arm64"]'
       tool-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  # Releasing this repository: once everything above passed on a push to main, the tag `v1`, which
+  # every repository calls, moves to the tested commit. It only moves forward: a slower run of an
+  # older commit never takes it back. A change that breaks the inputs of a workflow goes to `v2`
+  # first (see README.md), since `v1` follows main.
+  move-v1:
+    name: Move v1
+    needs: [tool, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: move-v1
+      cancel-in-progress: false
+    steps:
+      - name: Point v1 at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          current=$(gh api "repos/$REPO/git/ref/tags/v1" --jq .object.sha)
+          if [ "$current" = "$SHA" ]; then echo "v1 is at $SHA already."; exit 0; fi
+          # `behind` when v1 is an ancestor of the tested commit, `ahead` when a newer commit is there already.
+          status=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
+          if [ "$status" != "ahead" ]; then
+            echo "v1 ($current) is not behind $SHA ($status): left as it is."
+            exit 0
+          fi
+          gh api -X PATCH "repos/$REPO/git/refs/tags/v1" -f sha="$SHA" -F force=true --jq '"v1 → " + .object.sha'
+          echo "v1 now points at \`$SHA\`." >> "$GITHUB_STEP_SUMMARY"

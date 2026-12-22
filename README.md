@@ -118,7 +118,7 @@ Rules the bot keeps:
 
 ### Workflows
 
-Pin the reusable workflows to a tag or commit, and give `tool-ref` the same ref, so the tool matches the workflow (it defaults to `v1`).
+Pin the reusable workflows to a tag or commit, and give `tool-ref` the same ref, so the tool matches the workflow (it defaults to `v1`). `v1` follows `main` once its Self-test passed (see "Developing this repository").
 
 ```yaml
 # .github/workflows/changelog.yml
@@ -247,7 +247,7 @@ The rules for pull requests and releases in a repository that uses Skyfay Workfl
 cd release-tool && pnpm install && pnpm test && pnpm typecheck
 ```
 
-`src/notes.ts`, `src/version.ts`, `src/config.ts`, `src/bot.ts` and `src/images.ts` are pure and tested in `test/`; `src/cli.ts` and `src/images-cli.ts` talk to git, GitHub and Docker. The `Self-test` workflow runs the tests and the image workflow against a fixture image on every pull request. Release Skyfay Workflows by pointing the `v1` tag at a tested commit of `main`; a change that breaks the inputs of a workflow needs `v2`.
+`src/notes.ts`, `src/version.ts`, `src/config.ts`, `src/bot.ts` and `src/images.ts` are pure and tested in `test/`; `src/cli.ts` and `src/images-cli.ts` talk to git, GitHub and Docker. The `Self-test` workflow runs the tests and the image workflow against a fixture image on every pull request. Skyfay Workflows releases itself: after every push to `main` whose Self-test passes, the job *Move v1* points the `v1` tag at that commit, only ever forward. Every change merged into `main` therefore has to stay compatible with the callers of `v1`. A change that breaks the inputs of a workflow needs `v2`: first make *Move v1* move `v2` instead, so that `v1` stays where it is, then let the callers switch.
 
 ## Not built yet
 
