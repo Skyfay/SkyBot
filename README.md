@@ -98,6 +98,8 @@ Every key is optional; the shared defaults are in [`release-tool/defaults.json`]
 | `categories` | Replaces the shared categories completely. Rarely needed. |
 | `releasePrepareBranch` | The branch of the bot's preparation pull request, `skyfay/release-next` unless set. |
 
+Merge pull requests with a merge commit: the tool finds them through the subjects of the merge commits since the last tag, GitHub's default subject (`Merge pull request #12 from …`) or the pull request title with its number (`Add flags (#12)`, when the repository sets the subject of merge commits to the title). A squash or rebase merge leaves no merge commit, so its pull request is missing from the notes.
+
 Create the labels (`changelog: …` and `release: …`) once with `node <Workflows>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
 
 ### The release bot

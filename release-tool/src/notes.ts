@@ -36,14 +36,20 @@ export function withoutComments(body: string): string {
   }
 }
 
-const MERGE_SUBJECT = /^Merge pull request #(\d+) from /
+// GitHub's default subject of a merge commit, or the pull request title with its number, when the
+// repository sets the subject of merge commits to the title ("Add flags (#12)").
+const MERGE_SUBJECT = /^Merge pull request #(\d+) from |^.+ \(#(\d+)\)$/
 
-/** Pull request numbers from merge commit subjects, oldest first, each once. */
+function numberOf(match: RegExpExecArray): number {
+  return Number(match[1] ?? match[2])
+}
+
+/** Pull request numbers from the subjects of merge commits (`git log --merges`), oldest first, each once. */
 export function mergedPullRequests(subjectsNewestFirst: string[]): number[] {
   const numbers: number[] = []
   for (const subject of [...subjectsNewestFirst].reverse()) {
     const match = MERGE_SUBJECT.exec(subject)
-    if (match && !numbers.includes(Number(match[1]))) numbers.push(Number(match[1]))
+    if (match && !numbers.includes(numberOf(match))) numbers.push(numberOf(match))
   }
   return numbers
 }
@@ -51,7 +57,7 @@ export function mergedPullRequests(subjectsNewestFirst: string[]): number[] {
 /** The pull request number of a merge commit subject, or null. */
 export function pullRequestOfMerge(subject: string): number | null {
   const m = MERGE_SUBJECT.exec(subject)
-  return m ? Number(m[1]) : null
+  return m ? numberOf(m) : null
 }
 
 /** True for a pull request that is a change of its own, not a release or a sync between the long-lived branches. */
