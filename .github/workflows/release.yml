@@ -5,7 +5,7 @@
 #   1. computes the notes and the title from the pull requests merged since the last tag,
 #   2. builds every image on a native runner per platform and runs its smoke test,
 #   3. pushes the platform images to GHCR and combines them into the release tags on GHCR and
-#      Docker Hub (`vX.Y.Z`, `latest`, `vX`; a prerelease `vX.Y.Z-beta.N` and `beta` only),
+#      Docker Hub (`vX.Y.Z`, `latest`, `vX`, a prerelease `vX.Y.Z-beta.N` and `beta` only),
 #   4. pushes the README to Docker Hub,
 #   5. and only then publishes the GitHub release `vX.Y.Z` on an annotated tag of the built commit
 #      (message `vX.Y.Z`), with the description of the release pull request as the intro of its notes,
@@ -13,7 +13,7 @@
 #      and the issues they close.
 #
 # If a step fails nothing is published: fix the cause and re-run the failed jobs. With `dry-run`
-# it builds and tests the images, but pushes and publishes nothing; the notes, title and Docker
+# it builds and tests the images, but pushes and publishes nothing, the notes, title and Docker
 # tags are in the `release` artifact and the run summary. See README.md for the inputs.
 name: Release
 
@@ -21,7 +21,7 @@ on:
   workflow_call:
     inputs:
       images:
-        description: JSON list of images (README.md); `[]` for a release without images.
+        description: JSON list of images (README.md), `[]` for a release without images.
         type: string
         default: "[]"
       platforms:
@@ -29,15 +29,15 @@ on:
         type: string
         default: '["linux/amd64","linux/arm64"]'
       dockerhub-username:
-        description: The Docker Hub user that pushes; empty publishes on GHCR only.
+        description: The Docker Hub user that pushes, empty publishes on GHCR only.
         type: string
         default: ""
       dockerhub-namespace:
-        description: The Docker Hub namespace of the images; empty is the GitHub owner in lower case.
+        description: The Docker Hub namespace of the images, empty is the GitHub owner in lower case.
         type: string
         default: ""
       dockerhub-readme:
-        description: The README pushed to Docker Hub with every release (not prereleases); empty for none.
+        description: The README pushed to Docker Hub with every release (not prereleases), empty for none.
         type: string
         default: README.md
       assets-artifact:
@@ -57,11 +57,11 @@ on:
         type: string
         default: ""
       tool-ref:
-        description: The ref of Skyfay/Workflows whose tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose tool runs, keep it equal to the ref in `uses:`.
         type: string
         default: v1
       bot-client-id:
-        description: The client ID of the release bot's GitHub App; with it, the bot comments on the pull requests and issues of the release. Empty (and no bot-app-id) for no comments.
+        description: The client ID of the release bot's GitHub App. With it, the bot comments on the pull requests and issues of the release. Empty (and no bot-app-id) for no comments.
         type: string
         default: ""
       bot-app-id:
@@ -380,7 +380,7 @@ jobs:
 
   # ── Comments ────────────────────────────────────────────────
   # "Released in vX.Y.Z" on every pull request of the release and the issues it closes. Runs after
-  # publishing, so a failure here never holds a release back; a re-run skips existing comments.
+  # publishing, so a failure here never holds a release back, a re-run skips existing comments.
   comment:
     name: Comment on pull requests and issues
     needs: [prepare, publish]
@@ -393,7 +393,7 @@ jobs:
           # Either one as client-id: the action's deprecated app-id input warns even when empty.
           client-id: ${{ inputs.bot-client-id || inputs.bot-app-id }}
           private-key: ${{ secrets.bot-private-key }}
-      # Fetches the tag the publish job created; private repositories need the credentials.
+      # Fetches the tag the publish job created, private repositories need the credentials.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

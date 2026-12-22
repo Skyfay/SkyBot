@@ -25,7 +25,7 @@ export function baseOf(version: string): string {
   return `${v.major}.${v.minor}.${v.patch}`
 }
 
-/** The channel of a prerelease, `beta` for `1.2.0-beta.3`; null for a release. */
+/** The channel of a prerelease, `beta` for `1.2.0-beta.3`, null for a release. */
 export function channelOf(version: string): string | null {
   const pre = parse(version).pre
   return pre ? (/^[A-Za-z]+/.exec(pre)?.[0].toLowerCase() ?? "pre") : null
@@ -78,7 +78,7 @@ export function nextPrerelease(base: string, tags: string[], channel = "beta"): 
   return `${prefix}${Math.max(0, ...used) + 1}`
 }
 
-/** The highest tag of the list, optionally only releases (no prerelease); null when there is none. */
+/** The highest tag of the list, optionally only releases (no prerelease), null when there is none. */
 export function highestTag(tags: string[], stableOnly = false): string | null {
   const list = tags.filter(isVersion).filter((t) => !stableOnly || !isPrerelease(t))
   return list.sort(compareVersions).at(-1) ?? null

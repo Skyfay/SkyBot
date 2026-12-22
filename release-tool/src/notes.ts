@@ -144,7 +144,7 @@ export function labelProblem(pr: Pick<PullRequest, "labels" | "author" | "body">
 
 const TITLE_SCOPE = /^([a-z][a-z0-9-]*):\s+(.*)$/
 
-/** The scope and the text of a title like `learning: Show the forecast`; scope null without a known one. */
+/** The scope and the text of a title like `learning: Show the forecast`, scope null without a known one. */
 export function splitTitle(title: string, config: Config): { scope: string | null; text: string } {
   const t = title.trim()
   const m = TITLE_SCOPE.exec(t)
@@ -265,7 +265,7 @@ export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: 
   const section = sectionOf(pr, config)
   const own = typeof section === "object" ? section.scope : undefined
   // `(Issue #12) (GHSA-…) (#34) Thanks @a, @b`: the issues and advisories first, the pull request
-  // always, each a link; the thanks only when there is someone to thank.
+  // always, each a link, the thanks only when there is someone to thank.
   const issues = pr.issues.map((i) => `[#${i.number}](${i.url})`)
   const refs = [
     ...(issues.length ? [`(${issues.length > 1 ? "Issues" : "Issue"} ${issues.join(", ")})`] : []),
@@ -275,7 +275,7 @@ export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: 
   const people = thanksOf(pr, config, owner)
   const tail = ` ${refs.join(" ")}${people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")}` : ""}`
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
-  // A line of the `## Changelog` section may name its own scope; otherwise it takes the title's.
+  // A line of the `## Changelog` section may name its own scope, otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {
     const named = line.scope ?? scope
     const s = named === own ? null : named

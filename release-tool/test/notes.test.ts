@@ -164,7 +164,7 @@ describe("sections and bump", () => {
     expect(list.flatMap((s) => s.entries).join("\n")).not.toMatch(/Tidy CI|Release|vitest/)
   })
 
-  it("takes the largest bump; breaking is a minor step, never major", () => {
+  it("takes the largest bump, breaking is a minor step, never major", () => {
     expect(bumpOf(sections(prs, config, repo, "Skyfay"))).toBe("minor")
     expect(bumpOf(sections([pr(1, "a", ["fix"])], config, repo, "Skyfay"))).toBe("patch")
     expect(bumpOf(sections([pr(1, "a", ["breaking"]), pr(2, "b", ["fix"])], config, repo, "Skyfay"))).toBe("minor")
@@ -221,7 +221,7 @@ describe("lines", () => {
     expect(entriesOf(pr(31, "packs: Add a space collection", ["content"]), config, repo, "Skyfay")).toEqual([`- **packs**: Add a space collection ${link(31)}`])
   })
 
-  it("prefers the changelog section; a line of it may bring its own scope", () => {
+  it("prefers the changelog section, a line of it may bring its own scope", () => {
     const body = "## Changelog\n- Show gems\n- account: Keep the theme"
     expect(entriesOf(pr(5, "stats: Rework the page", ["feature"], { body }), config, repo, "Skyfay")).toEqual([
       `- **stats**: Show gems ${link(5)}`,

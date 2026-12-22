@@ -47,7 +47,7 @@ on:
         type: boolean
         default: false
       tool-ref:
-        description: The ref of Skyfay/Workflows whose tool runs; keep it equal to the ref in `uses:`.
+        description: The ref of Skyfay/Workflows whose tool runs, keep it equal to the ref in `uses:`.
         type: string
         default: v1
     secrets:

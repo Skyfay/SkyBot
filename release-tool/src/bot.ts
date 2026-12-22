@@ -19,7 +19,7 @@ export function overrideOf(labels: string[], config: Config): Override {
 
 /**
  * The version of the next release: the step the labels of the merged pull requests ask for (`bump`)
- * or the one the override names, from the last stable tag; with `beta` the next `-beta.N` of it.
+ * or the one the override names, from the last stable tag, with `beta` the next `-beta.N` of it.
  * Null when nothing asks for a release. Without a tag yet, the version on dev is the first release.
  */
 export function nextReleaseVersion(tags: string[], devVersion: string, bump: Bump | null, override: Override, config: Config): string | null {
@@ -50,7 +50,7 @@ export type Plan = {
 /**
  * What the bot does after a push to dev. A pending version on dev (the preparation pull request was
  * merged) needs the pull request dev → main. The preparation pull request is needed when the next
- * release is above the version on dev; a pending prerelease waits until it is released.
+ * release is above the version on dev, a pending prerelease waits until it is released.
  */
 export function plan(devVersion: string, tags: string[], next: string | null): Plan {
   const pending = isPending(devVersion, tags)
@@ -66,7 +66,7 @@ export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text wri
 /** The title of the pull request dev → main: a release has no subtitle. */
 export const RELEASE_PULL_TITLE = "Release"
 
-/** Mentions in a preview would notify people on every update; code spans do not. */
+/** Mentions in a preview would notify people on every update, code spans do not. */
 export function quietMentions(text: string): string {
   return text.replace(/(^|[^\w`/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)/g, "$1`@$2`")
 }
@@ -82,7 +82,7 @@ export function prepareBody(version: string, title: string, notes: string, confi
     PREPARE_MARKER,
     `Sets the version to **${version}** in ${config.versionFiles.map((f) => `\`${typeof f === "string" ? f : f.path}\``).join(", ")}. The release bot keeps this pull request up to date after every merge into \`${config.devBranch}\`.`,
     "",
-    `- **Merging it** opens the release pull request \`${config.devBranch}\` → \`${config.releaseBranch}\`; merging that one publishes the release.`,
+    `- **Merging it** opens the release pull request \`${config.devBranch}\` → \`${config.releaseBranch}\`, merging that one publishes the release.`,
     `- **Another version:** add \`${p}major\`, \`${p}minor\` or \`${p}patch\` to this pull request${config.prerelease ? `, or \`${p}beta\` for a prerelease` : ""}.`,
     "- **The release** is named `vX.Y.Z`. Text written in the description of the release pull request into main (optional) goes on top of its notes.",
     "",

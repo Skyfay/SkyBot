@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared defaults of every repository. A repository's .github/release.json adds to them (see README.md). The order of `categories` is the order of the sections in the release notes; `bump` is the version step a section asks for, the largest one wins. `changelog: breaking` asks for a minor step: a major version is only ever chosen by hand.",
+  "$comment": "Shared defaults of every repository. A repository's .github/release.json adds to them (see README.md). The order of `categories` is the order of the sections in the release notes, `bump` is the version step a section asks for, the largest one wins. `changelog: breaking` asks for a minor step: a major version is only ever chosen by hand.",
   "labelPrefix": "changelog: ",
   "categories": [
     { "id": "breaking", "title": "⚠️ Breaking Changes", "bump": "minor", "color": "b60205", "description": "needs action from users or admins" },

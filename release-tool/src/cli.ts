@@ -142,7 +142,7 @@ function linkedIssues(repo: string, n: number, body: string | null): { number: n
     } catch {
       // not found: warned below
     }
-    console.log(`::warning::#${n} names #${number} in an \`Issue:\` line, which is no issue of ${repo}; it is left out.`)
+    console.log(`::warning::#${n} names #${number} in an \`Issue:\` line, which is no issue of ${repo}, it is left out.`)
     return []
   })
 }
@@ -152,8 +152,8 @@ const unreadAdvisories: { pr: number; id: string }[] = []
 
 /**
  * The logins GitHub credits on a repository security advisory. A published one is readable with
- * any token; a draft only with a token that may read the repository's security advisories
- * (GH_ADVISORY_TOKEN, for example a GitHub App token; the workflow token of GitHub Actions cannot).
+ * any token, a draft only with a token that may read the repository's security advisories
+ * (GH_ADVISORY_TOKEN, for example a GitHub App token, the workflow token of GitHub Actions cannot).
  * Null when it cannot be read.
  */
 function advisoryCredits(repo: string, id: string): string[] | null {
@@ -247,7 +247,7 @@ function unlabeledOf(prs: PullRequest[]): string {
 /**
  * Sets the version of the next release in every version file, on the dev branch before the
  * release pull request. `auto` (the default) takes the step the changelog labels of the pull
- * requests merged since the last release ask for; a breaking change is a minor step, a major step
+ * requests merged since the last release ask for, a breaking change is a minor step, a major step
  * is only ever chosen by hand (`major` or an exact version). `--beta` makes it the next
  * `-beta.N` of that version. Without `--write` it only prints the version, the title and the notes.
  */
@@ -277,7 +277,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
-  summary(`Title: ${notes.title}. Release pull request title: \`Release\`; text in its description goes on top of the notes.`)
+  summary(`Title: ${notes.title}. Release pull request title: \`Release\`, text in its description goes on top of the notes.`)
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -325,7 +325,7 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
     intro = releaseIntro(body)
     if (intro) summary(`Intro from the description of #${prNumber}.`)
     const named = releasePullRequestVersion(title)
-    if (named && named !== version) console.log(`::warning::The release pull request #${prNumber} names ${named}, the version file ${version}; the version file wins.`)
+    if (named && named !== version) console.log(`::warning::The release pull request #${prNumber} names ${named}, the version file ${version}, the version file wins.`)
   }
 
   const notes = notesFor(repo, version, previousTag(all, version), head, intro)
@@ -349,7 +349,7 @@ function releaseInfo(dryRun: boolean, tagArg: string | null, out: string): void 
   })
 }
 
-/** Checks a pull request: label, title, breaking section and no closing keyword; a release pull request its version. */
+/** Checks a pull request: label, title, breaking section and no closing keyword, a release pull request its version. */
 function checkPr(): void {
   const { pull_request: api } = event<{ pull_request: ApiPull }>()
   const pr = { title: api.title, body: api.body ?? "", labels: api.labels.map((l) => l.name), author: authorOf(api.user) }
@@ -449,7 +449,7 @@ function releasePr(dryRun: boolean): void {
 
   if (!todo.prepare) {
     if (!preparePull && !branchSha) return summary("No release preparation pull request needed.")
-    if (manual) return summary(`The release preparation branch has commits of others; it stays as it is.`)
+    if (manual) return summary(`The release preparation branch has commits of others, it stays as it is.`)
     summary(`Closing the release preparation pull request${preparePull ? ` #${preparePull.number}` : ""}: ${next ? `${dev} is at ${devVersion} already` : "nothing to release"}.`)
     if (dryRun) return
     if (preparePull) {
@@ -462,7 +462,7 @@ function releasePr(dryRun: boolean): void {
 
   const version = todo.prepare
   if (manual) {
-    summary(`The release preparation branch has commits of others (${[...new Set(foreign)].join(", ")}); the next release would be ${version}.`)
+    summary(`The release preparation branch has commits of others (${[...new Set(foreign)].join(", ")}), the next release would be ${version}.`)
     if (!dryRun && preparePull && !hasComment(repo, preparePull.number, `${MANUAL_MARKER} ${version} -->`)) comment(repo, preparePull.number, manualComment(version, config))
     return
   }
@@ -471,7 +471,7 @@ function releasePr(dryRun: boolean): void {
   const title = config.scopes.length || config.internalScopes.some((s) => s.id === "release") ? `release: Prepare v${version}` : `Prepare v${version}`
   const body = prepareBody(version, notes.title, notes.body, config)
 
-  // The branch is one commit of the bot on top of dev; rebuilt when dev moved or the version changed.
+  // The branch is one commit of the bot on top of dev, rebuilt when dev moved or the version changed.
   const current = branchSha && run("git", ["rev-list", "--count", `origin/${dev}..origin/${branch}`]) === "1" && run("git", ["rev-parse", `origin/${branch}^`]) === devSha
     ? readVersion(run("git", ["show", `origin/${branch}:${pathOf(config.versionFiles[0])}`]), config.versionFiles[0])
     : null
