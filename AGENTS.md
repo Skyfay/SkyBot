@@ -69,10 +69,10 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 
 A line in the notes reads like GitHub's own notes, with one number per line:
 
-- `- **learning**: Add daily goals by @Skyfay in #163, requested by @anna`
-- `- **map**: Fix pins jumping on zoom by @Skyfay in #164, reported by @ben` (`reported by` with `changelog: fix` and `changelog: security`, `requested by` otherwise)
+- `- **learning**: Add daily goals by @Skyfay in #163 requested by @anna`
+- `- **map**: Fix pins jumping on zoom by @Skyfay in #164 reported by @ben` (`reported by` with `changelog: fix` and `changelog: security`, `requested by` otherwise)
 - `- **i18n**: Add French translation by @anna and @ben in #165`
-- `- **account**: Check the redirect ([GHSA-…](…)) by @Skyfay in #166, reported by @carol`
+- `- **account**: Check the redirect ([GHSA-…](…)) by @Skyfay in #166 reported by @carol`
 
 The issue number does not appear in the line, it is one click away on the pull request.
 

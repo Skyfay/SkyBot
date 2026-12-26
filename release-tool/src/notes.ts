@@ -289,7 +289,7 @@ const REPORTED = ["fix", "security"]
 
 /**
  * The lines of one pull request in the notes, in the form of GitHub's own notes:
- * `- **scope**: Text (GHSA-…) by @a and @b in #163, reported by @c`. The advisories are links, the
+ * `- **scope**: Text (GHSA-…) by @a and @b in #163 reported by @c`. The advisories are links, the
  * pull request number and the logins stay bare, so GitHub shows them as references.
  */
 export function entriesOf(pr: PullRequest, config: Config, owner: string): string[] {
@@ -299,7 +299,7 @@ export function entriesOf(pr: PullRequest, config: Config, owner: string): strin
   const advisories = (pr.advisories ?? []).map((a) => ` ([${a.id}](${a.url}))`).join("")
   const reporters = reportersOf(pr, config, owner)
   const verb = typeof section === "object" && REPORTED.includes(section.id) ? "reported" : "requested"
-  const tail = `${advisories} by ${nameList(authorsOf(pr))} in #${pr.number}${reporters.length ? `, ${verb} by ${nameList(reporters)}` : ""}`
+  const tail = `${advisories} by ${nameList(authorsOf(pr))} in #${pr.number}${reporters.length ? ` ${verb} by ${nameList(reporters)}` : ""}`
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
   // A line of the `## Changelog` section may name its own scope, otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {

@@ -93,7 +93,7 @@ describe("texts", () => {
     expect(RELEASE_PULL_HINT).toMatch(/^<!--[\s\S]*top of the release notes[\s\S]*-->\n$/)
   })
   it("keeps mentions quiet in previews", () => {
-    expect(quietMentions("Add it by @MicLieg and @dependabot[bot] in #1, reported by @x")).toBe("Add it by `@MicLieg` and `@dependabot[bot]` in #1, reported by `@x`")
+    expect(quietMentions("Add it by @MicLieg and @dependabot[bot] in #1 reported by @x")).toBe("Add it by `@MicLieg` and `@dependabot[bot]` in #1 reported by `@x`")
     expect(quietMentions("mail me at a@b.ch, see `@kept`")).toBe("mail me at a@b.ch, see `@kept`")
   })
   it("writes the preparation pull request with the notes", () => {

@@ -234,16 +234,16 @@ describe("lines", () => {
   it("names the authors and the pull request, and whoever opened the issues", () => {
     const anna = { ...issue, author: "anna" }
     expect(entriesOf(pr(118, "self-hosting: Cap the storage", ["feature"], { author: "MicLieg", issues: [anna] }), config, "Skyfay")).toEqual([
-      "- **self-hosting**: Cap the storage by @MicLieg in #118, requested by @anna",
+      "- **self-hosting**: Cap the storage by @MicLieg in #118 requested by @anna",
     ])
     expect(entriesOf(pr(119, "account: Fix the redirect", ["fix"], { issues: [anna] }), config, "Skyfay")).toEqual([
-      "- **account**: Fix the redirect by @Skyfay in #119, reported by @anna",
+      "- **account**: Fix the redirect by @Skyfay in #119 reported by @anna",
     ])
     const own = { number: 90, url: "https://github.com/Skyfay/SkyLearn/issues/90", author: "Skyfay" }
     expect(entriesOf(pr(120, "Render HTML", ["feature"], { issues: [own] }), config, "Skyfay")).toEqual(["- Render HTML by @Skyfay in #120"])
     const ben = { number: 91, url: "https://github.com/Skyfay/SkyLearn/issues/91", author: "ben" }
     expect(entriesOf(pr(121, "Render HTML", ["feature"], { author: "anna", issues: [anna, ben, own] }), config, "Skyfay")).toEqual([
-      "- Render HTML by @anna in #121, requested by @ben",
+      "- Render HTML by @anna in #121 requested by @ben",
     ])
   })
 })
@@ -265,7 +265,7 @@ describe("people", () => {
     const p = pr(7, "Close the leak", ["security"], { author: "MicLieg", body, issues })
     expect(reportersOf(p, config, "Skyfay")).toEqual(["Simonerni", "carol"])
     expect(reportersOf(pr(8, "x", ["fix"], { author: "a", body: "Reported-by: @Owner" }), { ...config, maintainers: [] }, "owner")).toEqual([])
-    expect(entriesOf(p, config, "Skyfay")[0]).toBe("- Close the leak by @MicLieg in #7, reported by @Simonerni and @carol")
+    expect(entriesOf(p, config, "Skyfay")[0]).toBe("- Close the leak by @MicLieg in #7 reported by @Simonerni and @carol")
   })
 
   it("reads logins from Reported-by lines and GitHub noreply co-authors", () => {
@@ -413,7 +413,7 @@ describe("security advisories", () => {
     const p = pr(9, "account: Close the session leak", ["security"], { advisories, body: "Reported-by: @finder" })
     expect(reportersOf(p, config, "Skyfay")).toEqual(["finder"])
     expect(entriesOf(p, config, "Skyfay")).toEqual([
-      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) by @Skyfay in #9, reported by @finder`,
+      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) by @Skyfay in #9 reported by @finder`,
     ])
   })
 
