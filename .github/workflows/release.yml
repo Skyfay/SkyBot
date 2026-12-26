@@ -411,3 +411,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
+      # The owner publishes the security advisories by hand. When one of the release is still a
+      # draft, the bot mentions the owner once on the merged release pull request, with id and link only.
+      - name: Remind to publish the advisories
+        if: ${{ !cancelled() }}
+        run: node .skyfay-workflows/release-tool/src/cli.ts remind-advisories --tag "$TAG"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
