@@ -109,6 +109,7 @@ Merging the preparation pull request makes the bot open `dev` → `main`.
   1. It runs the repository's checks again and builds and tests the images.
   2. It pushes the images and creates the annotated tag `vX.Y.Z`.
   3. It publishes the GitHub release `vX.Y.Z` and comments "Released in vX.Y.Z" on its pull requests and issues.
+  4. When an advisory of the release is not published yet, the bot mentions the owner once on the merged release pull request (id and link only). Publishing the advisory is always the owner's step, never publish one.
 - **Never merge it.** Merging publishes the release, and that is the owner's decision.
 - If you are asked to open it yourself, first check with `pnpm release:preview` that the version on `dev` is above the last tag.
 

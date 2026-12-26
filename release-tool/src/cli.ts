@@ -7,6 +7,7 @@
 //   node release-tool/src/cli.ts labels
 //   node release-tool/src/cli.ts release-pr [--dry-run]
 //   node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]
+//   node release-tool/src/cli.ts remind-advisories --tag vX.Y.Z [--dry-run]
 //   node release-tool/src/cli.ts bot-check [--dry-run]
 //
 // prepare runs locally with a logged-in GitHub CLI, the rest in GitHub Actions (the reusable
@@ -29,6 +30,8 @@ import {
   prepareBody,
   PREPARE_MARKER,
   releasedComment,
+  advisoryReminder,
+  ADVISORY_REMINDER_MARKER,
   RELEASED_MARKER,
   RELEASE_PULL_HINT,
   releasePullTitle,
@@ -644,6 +647,50 @@ function labels(): void {
   }
 }
 
+/**
+ * After a release: one comment on the merged release pull request that mentions the owner when an
+ * advisory of an `Advisory:` line of the release is not published yet. The bot publishes nothing.
+ * Written once per release, a re-run finds it by its marker.
+ */
+function remindAdvisories(tag: string, dryRun: boolean): void {
+  const repo = repository()
+  if (!tags().includes(tag)) run("git", ["fetch", "--quiet", "--force", "--tags", "origin"])
+  const all = tags()
+  if (!all.includes(tag)) fail(`There is no tag ${tag}.`)
+  const since = previousTag(all, tag.replace(/^v/, ""))
+  const numbers = mergedPullRequests(run("git", ["log", "--merges", "--format=%s", since ? `${since}..${tag}` : tag]).split("\n"))
+  const ids = [...new Set(numbers.flatMap((n) => advisoryIds(gh<ApiPull>([`repos/${repo}/pulls/${n}`]).body)))]
+  if (!ids.length) return summary("No security advisory in this release.")
+  const token = process.env.GH_ADVISORY_TOKEN || process.env.GH_TOKEN
+  const advisories = ids.flatMap((id) => {
+    try {
+      const out = execFileSync("gh", ["api", `repos/${repo}/security-advisories/${id}`], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, ...(token ? { GH_TOKEN: token } : {}) },
+      })
+      return [{ id, url: advisoryUrl(repo, id), state: (JSON.parse(out) as { state: string }).state }]
+    } catch {
+      console.log(`::warning::${id} could not be read, so it is not known whether it is published. Check it by hand.`)
+      return []
+    }
+  })
+  const owner = repo.split("/")[0]
+  const body = advisoryReminder(tag, owner, advisories)
+  if (!body) return summary(`The advisories of ${tag} are published: ${advisories.map((a) => a.id).join(", ") || "none readable"}.`)
+  const releasePull = pullRequestOfMerge(run("git", ["log", "-1", "--format=%s", tag]))
+  if (!releasePull) {
+    console.log(`::warning::The release pull request of ${tag} was not found, so nobody is reminded to publish ${ids.join(", ")}.`)
+    return
+  }
+  const marker = `${ADVISORY_REMINDER_MARKER} ${tag} -->`
+  if (hasComment(repo, releasePull, marker)) return summary(`The reminder to publish the advisories is on #${releasePull} already.`)
+  if (dryRun) return summary(`Would remind @${owner} on #${releasePull} to publish advisories of ${tag}.`)
+  comment(repo, releasePull, body)
+  summary(`Reminded @${owner} on #${releasePull} to publish advisories of ${tag}.`)
+}
+
 function option(name: string): string | null {
   const i = process.argv.indexOf(name)
   return i > 0 ? (process.argv[i + 1] ?? null) : null
@@ -657,8 +704,9 @@ else if (command === "check-pr") checkPr()
 else if (command === "labels") labels()
 else if (command === "release-pr") releasePr(process.argv.includes("--dry-run"))
 else if (command === "comment-release") commentRelease(option("--tag") ?? fail("comment-release needs --tag vX.Y.Z"), process.argv.includes("--dry-run"))
+else if (command === "remind-advisories") remindAdvisories(option("--tag") ?? fail("remind-advisories needs --tag vX.Y.Z"), process.argv.includes("--dry-run"))
 else if (command === "bot-check") await botCheck(process.argv.includes("--dry-run"))
 else {
-  console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels | release-pr [--dry-run] | comment-release --tag vX.Y.Z [--dry-run] | bot-check")
+  console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels | release-pr [--dry-run] | comment-release --tag vX.Y.Z [--dry-run] | remind-advisories --tag vX.Y.Z [--dry-run] | bot-check")
   process.exit(2)
 }

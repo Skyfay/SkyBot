@@ -9,6 +9,7 @@ import {
   plan,
   prepareBody,
   quietMentions,
+  advisoryReminder,
   releasePreviewComment,
   RELEASE_PREVIEW_MARKER,
   shortReferences,
@@ -129,5 +130,25 @@ describe("missingPermissions", () => {
     expect(missingPermissions(full)).toEqual([])
     expect(missingPermissions({ ...full, issues: "read", workflows: undefined as unknown as string })).toEqual(["issues: write (has read)", "workflows: write"])
     expect(missingPermissions(full, OPTIONAL_PERMISSIONS)).toEqual(["repository_advisories: read", "actions: write"])
+  })
+})
+
+describe("advisory reminder", () => {
+  const a = (id: string, state: string) => ({ id, url: `https://github.com/Skyfay/DBackup/security/advisories/${id}`, state })
+
+  it("mentions the owner once with the advisories that wait, by id and link only", () => {
+    const body = advisoryReminder("v5.2.0", "Skyfay", [a("GHSA-aaaa-bbbb-cccc", "draft"), a("GHSA-dddd-eeee-ffff", "published"), a("GHSA-gggg-hhhh-iiii", "triage")])!
+    expect(body.startsWith("<!-- skybot:advisory-reminder v5.2.0 -->")).toBe(true)
+    expect(body).toContain("@Skyfay v5.2.0 is out. These security advisories of the release are not published yet:")
+    expect(body).toContain("- [GHSA-aaaa-bbbb-cccc](https://github.com/Skyfay/DBackup/security/advisories/GHSA-aaaa-bbbb-cccc)")
+    expect(body).toContain("- [GHSA-gggg-hhhh-iiii]")
+    expect(body).not.toContain("GHSA-dddd-eeee-ffff")
+    expect(body).not.toContain(";")
+  })
+
+  it("says nothing when every advisory is published or closed", () => {
+    expect(advisoryReminder("v5.2.0", "Skyfay", [a("GHSA-aaaa-bbbb-cccc", "published"), a("GHSA-dddd-eeee-ffff", "closed")])).toBeNull()
+    expect(advisoryReminder("v5.2.0", "Skyfay", [])).toBeNull()
+    expect(advisoryReminder("v1.0.0", "Skyfay", [a("GHSA-aaaa-bbbb-cccc", "draft")])).toContain("This security advisory of the release is not published yet")
   })
 })

@@ -138,6 +138,30 @@ export function manualComment(version: string, config: Config): string {
   ].join("\n")
 }
 
+export const ADVISORY_REMINDER_MARKER = "<!-- skybot:advisory-reminder"
+
+/** The states of a repository security advisory that still wait for the owner to publish it. */
+export const UNPUBLISHED_STATES = ["draft", "triage"]
+
+/**
+ * The reminder on the merged release pull request when advisories of the release are not published
+ * yet: the owner is mentioned, the advisories are named by id and link only, nothing about the
+ * vulnerability, as the pull request is public. Null when there is nothing to publish.
+ */
+export function advisoryReminder(tag: string, owner: string, advisories: { id: string; url: string; state: string }[]): string | null {
+  const waiting = advisories.filter((a) => UNPUBLISHED_STATES.includes(a.state))
+  if (!waiting.length) return null
+  return [
+    `${ADVISORY_REMINDER_MARKER} ${tag} -->`,
+    `@${owner} ${tag} is out. ${waiting.length > 1 ? "These security advisories of the release are" : "This security advisory of the release is"} not published yet:`,
+    "",
+    ...waiting.map((a) => `- [${a.id}](${a.url})`),
+    "",
+    `Please publish ${waiting.length > 1 ? "them" : "it"} when you are ready.`,
+    "",
+  ].join("\n")
+}
+
 /** The comment on a pull request or issue that shipped in a release. */
 export function releasedComment(tag: string, url: string): string {
   return `${RELEASED_MARKER} ${tag} -->\nReleased in [${tag}](${url}).`
