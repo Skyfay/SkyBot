@@ -303,7 +303,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   summary(`Version ${version} (now ${current}), ${notes.since ? `${notes.prs.length} pull requests since ${notes.since}` : "first release"}.`)
-  summary(`Title: ${notes.title}. Release pull request title: \`Release\`, text in its description goes on top of the notes.`)
+  summary(`Title: ${notes.title}. Release pull request title: \`Release\`, text in its description goes on top of the notes, below the alerts.`)
   if (!write) return console.log(`\n${notes.body}`)
   for (const file of config.versionFiles) {
     const full = path.join(root, pathOf(file))
@@ -397,7 +397,7 @@ function checkReleasePr(title: string, body: string | null): void {
   const problem = releasePullRequestTitleProblem(title, version)
   if (problem) fail(problem)
   summary(`Release pull request for ${releaseTitle(version)}.`)
-  summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes." : "No intro: text in the description of this pull request would go on top of the release notes.")
+  summary(releaseIntro(body) ? "The description of this pull request goes on top of the release notes, below the alerts." : "No intro: text in the description of this pull request would go on top of the release notes, below the alerts.")
 }
 
 // ── Release bot ─────────────────────────────────────────────

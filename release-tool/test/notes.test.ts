@@ -291,14 +291,14 @@ describe("notices", () => {
 describe("security notice", () => {
   const advisory = (severity: string | null, id = "GHSA-abcd-2345-wxyz") => ({ id, url: "u", credits: [], severity })
 
-  it("puts every breaking change and update note in one warning, the security notice below it", () => {
+  it("puts the security notice first, then every breaking change and update note in one warning", () => {
     const prs = [
       pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
       pr(2, "b", ["security"], { advisories: [advisory("high")] }),
       pr(3, "c", ["breaking"], { body: "## Breaking changes\nRename A." }),
       pr(4, "d", ["breaking"], { body: "## Breaking changes\nRename B." }),
     ]
-    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename A.\n>\n> **Breaking:** Rename B.\n>\n> **Before updating:** Migrate once.", SECURITY_ALERT])
+    expect(notices(prs, config)).toEqual([SECURITY_ALERT, "> [!WARNING]\n> **Breaking:** Rename A.\n>\n> **Breaking:** Rename B.\n>\n> **Before updating:** Migrate once."])
     expect(SECURITY_ALERT).toBe("> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible.")
   })
 
@@ -390,12 +390,12 @@ describe("release body", () => {
     expect(dockerSection("5.2.0-beta.1", docker)).not.toContain("CI Image")
   })
 
-  it("starts with the intro, never with a heading of its own", () => {
+  it("starts with the alerts, then the intro, never with a heading of its own", () => {
     const list = sections([pr(2, "packs: Add flags", ["feature"])], config, "Skyfay")
     const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null })
     expect(body).toBe(["> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
     const withIntro = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "A big one.\n\nRead this first.")
-    expect(withIntro).toBe(["A big one.", "", "Read this first.", "", "> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
+    expect(withIntro).toBe(["> ⚠️ **Before updating:** Back up.", "", "A big one.", "", "Read this first.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
     expect(renderInitialBody("First version.\n", "1.0.0", { ...config, docker: null }, "Welcome.")).toBe("Welcome.\n\nFirst version.\n")
     expect(renderBody([], [], "1.0.1", { ...config, docker: null }, null)).toBe("Maintenance release without user-facing changes.\n")
   })

@@ -388,9 +388,9 @@ function quoted(lead: string, text: string): string[] {
 }
 
 /**
- * The notices at the top of a release, at most two GitHub alerts: one `[!WARNING]` with every
- * breaking change and then every before-updating note, and below it the `[!IMPORTANT]` security
- * notice when `securityNotice` says so.
+ * The notices at the top of a release, at most two GitHub alerts: the short `[!IMPORTANT]` security
+ * notice when `securityNotice` says so, and below it one `[!WARNING]` with every breaking change and
+ * then every before-updating note.
  */
 export function notices(prs: PullRequest[], config: Config): string[] {
   const notes: { breaking: boolean; text: string }[] = []
@@ -402,7 +402,7 @@ export function notices(prs: PullRequest[], config: Config): string[] {
   const warning = ordered.length
     ? ["> [!WARNING]", ...ordered.flatMap((n, i) => [...(i ? [">"] : []), ...quoted(n.breaking ? "Breaking" : "Before updating", n.text)])].join("\n")
     : null
-  return [...(warning ? [warning] : []), ...(securityNotice(prs, config).show ? [SECURITY_ALERT] : [])]
+  return [...(securityNotice(prs, config).show ? [SECURITY_ALERT] : []), ...(warning ? [warning] : [])]
 }
 
 /**
@@ -449,8 +449,9 @@ export function releaseIntro(body: string | null): string | null {
  */
 export function renderBody(list: NotesSection[], notesOnTop: string[], version: string, config: Config, intro: string | null = null): string {
   const out: string[] = []
-  if (intro) out.push(intro, "")
+  // The alerts first, they are what a reader must not miss, then the intro of the release pull request.
   for (const n of notesOnTop) out.push(n, "")
+  if (intro) out.push(intro, "")
   if (list.length) out.push("## What's Changed", "")
   for (const s of list) out.push(`### ${s.title}`, "", ...s.entries, "")
   if (!list.length) out.push("Maintenance release without user-facing changes.", "")
