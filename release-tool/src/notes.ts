@@ -72,9 +72,16 @@ export function isBot(login: string): boolean {
 
 export type Section = Category | "hidden" | "unlabeled"
 
-/** The section of a pull request: a category, "hidden" or "unlabeled". The first category in config order wins. */
+/** Categories that win over the others when a pull request has several labels, whatever their order in the notes. */
+const FIRST = ["breaking", "security"]
+
+/**
+ * The section of a pull request: a category, "hidden" or "unlabeled". With several labels,
+ * `breaking` wins, then `security`, then the first category in config order.
+ */
 export function sectionOf(pr: Pick<PullRequest, "labels" | "author">, config: Config): Section {
-  const category = config.categories.find((c) => pr.labels.includes(labelOf(config, c.id)))
+  const ranked = [...config.categories].sort((a, b) => Number(FIRST.includes(b.id)) - Number(FIRST.includes(a.id)) || FIRST.indexOf(a.id) - FIRST.indexOf(b.id))
+  const category = ranked.find((c) => pr.labels.includes(labelOf(config, c.id)))
   if (category) return category
   if (config.hidden.some((h) => pr.labels.includes(labelOf(config, h.id)))) return "hidden"
   return "unlabeled"
@@ -347,18 +354,34 @@ export function autoVersion(lastRelease: string, list: NotesSection[]): string |
   return bump ? nextVersion(lastRelease, bump) : null
 }
 
-/** The notices at the top of a release: the breaking changes, then other update notes. */
+/** The alert of a release that fixes a vulnerability of its own (a pull request with an `Advisory:` line). */
+export const SECURITY_ALERT = "> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible."
+
+/** A GitHub alert of the given type around a text with a bold lead: `> [!WARNING]`, `> **Breaking:** …`. */
+function alert(type: string, lead: string, text: string): string {
+  const [first, ...rest] = text.split("\n")
+  return [`> [!${type}]`, `> **${lead}:** ${first}`, ...rest.map((l) => (l ? `> ${l}` : ">"))].join("\n")
+}
+
+/**
+ * The notices at the top of a release, each a GitHub alert: the breaking changes (WARNING), the
+ * security alert when a pull request fixes one of the repository's own advisories (IMPORTANT, a
+ * dependency update without an advisory of its own does not count), then the other update notes
+ * (IMPORTANT).
+ */
 export function notices(prs: PullRequest[], config: Config): string[] {
+  const changes = prs.filter((p) => isChange(p, config))
   const out: { breaking: boolean; text: string }[] = []
-  for (const pr of prs.filter((p) => isChange(p, config))) {
+  for (const pr of changes) {
     const text = breakingText(pr.body)
     if (text) out.push({ breaking: pr.labels.includes(breakingLabel(config)), text })
   }
-  return [...out.filter((n) => n.breaking), ...out.filter((n) => !n.breaking)].map((n) => {
-    const [first, ...rest] = n.text.split("\n")
-    const head = `> ⚠️ **${n.breaking ? "Breaking" : "Before updating"}:** ${first}`
-    return [head, ...rest.map((l) => (l ? `> ${l}` : ">"))].join("\n")
-  })
+  const security = changes.some((pr) => (pr.advisories ?? []).length > 0 || advisoryIds(pr.body).length > 0)
+  return [
+    ...out.filter((n) => n.breaking).map((n) => alert("WARNING", "Breaking", n.text)),
+    ...(security ? [SECURITY_ALERT] : []),
+    ...out.filter((n) => !n.breaking).map((n) => alert("IMPORTANT", "Before updating", n.text)),
+  ]
 }
 
 /**

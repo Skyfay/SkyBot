@@ -13,12 +13,12 @@ Open it into `dev` from a feature branch. `main` only ever receives the release 
 | Label | When | Version step |
 | :--- | :--- | :--- |
 | `changelog: breaking` | Users or operators must act on updating. Needs a `## Breaking changes` section. | minor |
-| `changelog: security` | A security fix or hardening. | patch |
 | `changelog: feature` | Something new. | minor |
 | `changelog: improvement` | An existing feature got better. | minor |
 | `changelog: changed` | Existing behaviour works differently now. | minor |
 | `changelog: removed` | A feature or option is gone. Use `breaking` when operators must act. | minor |
 | `changelog: fix` | A bug fix. | patch |
+| `changelog: security` | A security fix or hardening. | patch |
 | `changelog: performance` | Faster or lighter, nothing else changes. | patch |
 | `changelog: translations` | Translations of the app. | patch |
 | `changelog: docs` | The documentation users or operators read. | patch |
@@ -57,12 +57,12 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 ```
 
 - **`## Changelog`** replaces the title in the notes with its bullets, for different wording or several lines. A bullet may bring its own scope.
-- **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release as `⚠️ Breaking`.
-- **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears as `⚠️ Before updating`.
+- **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release as a `[!WARNING]` alert starting with **Breaking:**.
+- **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears as an `[!IMPORTANT]` alert starting with **Before updating:**.
 - **`Issue: #N`** names an issue (several: `Issue: #12, #15`). Whoever opened it is named in the notes, and the issue gets a "Released in vX.Y.Z" comment.
   - **Never write `Fixes #N`, `Closes #N`, `Resolves #N`** or another closing keyword at the start of a line. Issues are closed by hand, and the check refuses closing keywords.
 - **`Reported-by: @login`** names someone who reported the problem without opening an issue.
-- **`Advisory: GHSA-…`** links the repository's security advisory and names everyone it credits as reporters.
+- **`Advisory: GHSA-…`** links the repository's security advisory and names everyone it credits as reporters. The release then gets the alert "This release contains important security fixes. Please update as soon as possible."
 - These lines may stand anywhere in the description. They never end up in the text of a section.
 - The author, commit authors and `Co-authored-by` co-authors are named automatically, the owner too. Bots are named only when one opened the pull request.
 - Reporters are the people who opened the issues, the `Reported-by` logins and the advisory credits. The owner, the maintainers and the authors are never named as reporters.
@@ -113,8 +113,8 @@ Merging the preparation pull request makes the bot open `dev` → `main`.
 The notes are, in this order:
 
 1. The optional intro.
-2. The breaking and before-updating notices.
-3. `## What's Changed`, with one section per label.
+2. The notices as GitHub alerts: each breaking change (`[!WARNING]`), the security alert when a pull request has an `Advisory:` line (`[!IMPORTANT]`), each before-updating note (`[!IMPORTANT]`).
+3. `## What's Changed`, with one section per label in the order of the table above: Security comes after Bug Fixes.
 4. The Docker section.
 
 ## Never

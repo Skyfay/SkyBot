@@ -24,6 +24,7 @@ import {
   releaseIntro,
   renderBody,
   renderInitialBody,
+  SECURITY_ALERT,
   reportedBy,
   reportersOf,
   sectionOf,
@@ -161,7 +162,7 @@ describe("sections and bump", () => {
 
   it("orders sections by the config with the extras in place, hides internal, bot and release pull requests", () => {
     const list = sections(prs, config, "Skyfay")
-    expect(list.map((s) => s.title)).toEqual(["🔒 Security", "✨ Features", "📚 Content", "🔄 Changed", "🗑 Removed", "🐛 Bug Fixes", "📦 Dependencies", "Other Changes"])
+    expect(list.map((s) => s.title)).toEqual(["✨ Features", "📚 Content", "🔄 Changed", "🗑 Removed", "🐛 Bug Fixes", "🔒 Security", "📦 Dependencies", "Other Changes"])
     expect(list.find((s) => s.id === "dependencies")?.entries).toEqual([`- Update dependencies ${link(9)}`])
     expect(list.flatMap((s) => s.entries).join("\n")).not.toMatch(/Tidy CI|Release|vitest/)
   })
@@ -282,7 +283,34 @@ describe("notices", () => {
       pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
       pr(2, "b", ["breaking"], { body: "## Breaking changes\n\nRename `A` to `B`.\n\n- in wrangler.jsonc\n## Tests\nx" }),
     ]
-    expect(notices(prs, config)).toEqual(["> ⚠️ **Breaking:** Rename `A` to `B`.\n>\n> - in wrangler.jsonc", "> ⚠️ **Before updating:** Migrate once."])
+    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename `A` to `B`.\n>\n> - in wrangler.jsonc", "> [!IMPORTANT]\n> **Before updating:** Migrate once."])
+  })
+})
+
+describe("security alert", () => {
+  const advisory = { id: "GHSA-abcd-2345-wxyz", url: "u", credits: [] }
+
+  it("comes after the breaking changes when a pull request fixes an advisory of the repository", () => {
+    const prs = [
+      pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
+      pr(2, "b", ["security"], { advisories: [advisory] }),
+      pr(3, "c", ["breaking"], { body: "## Breaking changes\nRename A." }),
+    ]
+    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename A.", SECURITY_ALERT, "> [!IMPORTANT]\n> **Before updating:** Migrate once."])
+    expect(SECURITY_ALERT).toBe("> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible.")
+  })
+
+  it("also reads the Advisory line, and stays away without an advisory of its own", () => {
+    expect(notices([pr(4, "d", ["security"], { body: "Advisory: GHSA-abcd-2345-wxyz" })], config)).toEqual([SECURITY_ALERT])
+    expect(notices([pr(5, "deps: Update sharp to fix CVE-2026-1234", ["security"])], config)).toEqual([])
+  })
+})
+
+describe("section order", () => {
+  it("puts security after the bug fixes", () => {
+    const ids = config.categories.map((c) => c.id)
+    expect(ids.slice(0, 8)).toEqual(["breaking", "feature", "improvement", "content", "design", "changed", "removed", "fix"])
+    expect(ids.slice(8)).toEqual(["security", "performance", "translations", "docs", "dependencies"])
   })
 })
 
