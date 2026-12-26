@@ -115,7 +115,7 @@ export const APP_PERMISSIONS: Record<string, "read" | "write"> = {
   metadata: "read",
 }
 
-/** Permissions the bot works without, at a loss: the credits of draft advisories. */
+/** Permissions the bot works without, at a loss: the credits and the severity of draft advisories. */
 export const OPTIONAL_PERMISSIONS: Record<string, "read" | "write"> = {
   repository_advisories: "read",
 }

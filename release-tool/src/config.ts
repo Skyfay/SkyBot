@@ -50,7 +50,7 @@ export type Config = {
   scopes: Scope[]
   /** Scopes only for pull requests labelled internal. */
   internalScopes: Scope[]
-  /** GitHub logins that are never thanked, besides the repository owner. */
+  /** GitHub logins never named as reporters or requesters, besides the repository owner. They are named as authors. */
   maintainers: string[]
   /** The branch releases are merged into, and the branch work is merged into. */
   releaseBranch: string

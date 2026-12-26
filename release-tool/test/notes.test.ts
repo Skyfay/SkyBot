@@ -10,10 +10,12 @@ import {
   changelogSection,
   coAuthors,
   dockerSection,
+  authorsOf,
   entriesOf,
   labelProblem,
   loginFromEmail,
   mergedPullRequests,
+  nameList,
   notices,
   pullRequestOfMerge,
   releasePullRequestTitleProblem,
@@ -22,11 +24,13 @@ import {
   releaseIntro,
   renderBody,
   renderInitialBody,
+  SECURITY_ALERT,
+  securityNotice,
   reportedBy,
+  reportersOf,
   sectionOf,
   sections,
   splitTitle,
-  thanksOf,
   titleProblem,
   withoutComments,
 } from "../src/notes.ts"
@@ -158,22 +162,22 @@ describe("sections and bump", () => {
   ]
 
   it("orders sections by the config with the extras in place, hides internal, bot and release pull requests", () => {
-    const list = sections(prs, config, repo, "Skyfay")
-    expect(list.map((s) => s.title)).toEqual(["🔒 Security", "✨ Features", "📚 Content", "🔄 Changed", "🗑 Removed", "🐛 Bug Fixes", "📦 Dependencies", "Other Changes"])
+    const list = sections(prs, config, "Skyfay")
+    expect(list.map((s) => s.title)).toEqual(["✨ Features", "📚 Content", "🔄 Changed", "🗑 Removed", "🐛 Bug Fixes", "🔒 Security", "📦 Dependencies", "Other Changes"])
     expect(list.find((s) => s.id === "dependencies")?.entries).toEqual([`- Update dependencies ${link(9)}`])
     expect(list.flatMap((s) => s.entries).join("\n")).not.toMatch(/Tidy CI|Release|vitest/)
   })
 
   it("takes the largest bump, breaking is a minor step, never major", () => {
-    expect(bumpOf(sections(prs, config, repo, "Skyfay"))).toBe("minor")
-    expect(bumpOf(sections([pr(1, "a", ["fix"])], config, repo, "Skyfay"))).toBe("patch")
-    expect(bumpOf(sections([pr(1, "a", ["breaking"]), pr(2, "b", ["fix"])], config, repo, "Skyfay"))).toBe("minor")
-    expect(bumpOf(sections([pr(3, "ci: Tidy", ["internal"])], config, repo, "Skyfay"))).toBeNull()
+    expect(bumpOf(sections(prs, config, "Skyfay"))).toBe("minor")
+    expect(bumpOf(sections([pr(1, "a", ["fix"])], config, "Skyfay"))).toBe("patch")
+    expect(bumpOf(sections([pr(1, "a", ["breaking"]), pr(2, "b", ["fix"])], config, "Skyfay"))).toBe("minor")
+    expect(bumpOf(sections([pr(3, "ci: Tidy", ["internal"])], config, "Skyfay"))).toBeNull()
   })
 
   it("groups entries by scope in config order, then by number", () => {
-    const list = sections([pr(9, "stats: B", ["fix"]), pr(2, "account: A", ["fix"]), pr(1, "learning: C", ["fix"]), pr(3, "stats: D", ["fix"])], config, repo, "Skyfay")
-    expect(list[0].entries.map((e) => e.split(" (")[0])).toEqual(["- **learning**: C", "- **stats**: D", "- **stats**: B", "- **account**: A"])
+    const list = sections([pr(9, "stats: B", ["fix"]), pr(2, "account: A", ["fix"]), pr(1, "learning: C", ["fix"]), pr(3, "stats: D", ["fix"])], config, "Skyfay")
+    expect(list[0].entries.map((e) => e.split(" by @")[0])).toEqual(["- **learning**: C", "- **stats**: D", "- **stats**: B", "- **account**: A"])
   })
 })
 
@@ -218,38 +222,52 @@ describe("lines", () => {
   const issue = { number: 88, url: "https://github.com/Skyfay/SkyLearn/issues/88" }
 
   it("uses the title with its scope and links the pull request", () => {
-    expect(entriesOf(pr(31, "packs: Add a space collection", ["content"]), config, repo, "Skyfay")).toEqual([`- **packs**: Add a space collection ${link(31)}`])
+    expect(entriesOf(pr(31, "packs: Add a space collection", ["content"]), config, "Skyfay")).toEqual([`- **packs**: Add a space collection ${link(31)}`])
   })
 
   it("prefers the changelog section, a line of it may bring its own scope", () => {
     const body = "## Changelog\n- Show gems\n- account: Keep the theme"
-    expect(entriesOf(pr(5, "stats: Rework the page", ["feature"], { body }), config, repo, "Skyfay")).toEqual([
+    expect(entriesOf(pr(5, "stats: Rework the page", ["feature"], { body }), config, "Skyfay")).toEqual([
       `- **stats**: Show gems ${link(5)}`,
       `- **account**: Keep the theme ${link(5)}`,
     ])
   })
 
-  it("links the issues first, then the pull request, then the thanks", () => {
-    expect(entriesOf(pr(118, "self-hosting: Cap the storage", ["feature"], { author: "MicLieg", issues: [issue] }), config, repo, "Skyfay")).toEqual([
-      `- **self-hosting**: Cap the storage (Issue [#88](https://github.com/Skyfay/SkyLearn/issues/88)) ([#118](https://github.com/Skyfay/SkyLearn/pull/118)) Thanks @MicLieg`,
+  it("names the authors and the pull request, and whoever opened the issues", () => {
+    const anna = { ...issue, author: "anna" }
+    expect(entriesOf(pr(118, "self-hosting: Cap the storage", ["feature"], { author: "MicLieg", issues: [anna] }), config, "Skyfay")).toEqual([
+      "- **self-hosting**: Cap the storage by @MicLieg in #118 requested by @anna",
     ])
-    expect(entriesOf(pr(119, "Render HTML", ["feature"], { issues: [issue] }), config, repo, "Skyfay")).toEqual([
-      "- Render HTML (Issue [#88](https://github.com/Skyfay/SkyLearn/issues/88)) ([#119](https://github.com/Skyfay/SkyLearn/pull/119))",
+    expect(entriesOf(pr(119, "account: Fix the redirect", ["fix"], { issues: [anna] }), config, "Skyfay")).toEqual([
+      "- **account**: Fix the redirect by @Skyfay in #119 reported by @anna",
     ])
-    const two = { number: 90, url: "https://github.com/Skyfay/SkyLearn/issues/90" }
-    expect(entriesOf(pr(120, "Render HTML", ["feature"], { issues: [issue, two] }), config, repo, "Skyfay")).toEqual([
-      "- Render HTML (Issues [#88](https://github.com/Skyfay/SkyLearn/issues/88), [#90](https://github.com/Skyfay/SkyLearn/issues/90)) ([#120](https://github.com/Skyfay/SkyLearn/pull/120))",
+    const own = { number: 90, url: "https://github.com/Skyfay/SkyLearn/issues/90", author: "Skyfay" }
+    expect(entriesOf(pr(120, "Render HTML", ["feature"], { issues: [own] }), config, "Skyfay")).toEqual(["- Render HTML by @Skyfay in #120"])
+    const ben = { number: 91, url: "https://github.com/Skyfay/SkyLearn/issues/91", author: "ben" }
+    expect(entriesOf(pr(121, "Render HTML", ["feature"], { author: "anna", issues: [anna, ben, own] }), config, "Skyfay")).toEqual([
+      "- Render HTML by @anna in #121 requested by @ben",
     ])
   })
 })
 
-describe("thanks", () => {
-  it("thanks authors, commit authors, co-authors and reporters once, never maintainers, the owner or bots", () => {
-    const body = "Fixes the leak.\n\nReported-by: @simonerni, @Skyfay\n<!-- Reported-by: @hidden -->"
-    const p = pr(7, "Close the leak", ["security"], { body, contributors: ["MicLieg", "skyfay", "dependabot[bot]", "micLieg"] })
-    expect(thanksOf(p, config, "Skyfay")).toEqual(["MicLieg", "simonerni"])
-    expect(thanksOf(pr(8, "x", ["fix"], { author: "Owner" }), { ...config, maintainers: [] }, "owner")).toEqual([])
-    expect(entriesOf(p, config, repo, "Skyfay")[0]).toMatch(/ \(\[#7\]\([^)]+\)\) Thanks @MicLieg, @simonerni$/)
+describe("people", () => {
+  it("names the author first, then commit authors and co-authors, each once, bots only as the author", () => {
+    const p = pr(7, "Close the leak", ["security"], { author: "MicLieg", contributors: ["MicLieg", "skyfay", "dependabot[bot]", "micLieg", "simonerni"] })
+    expect(authorsOf(p)).toEqual(["MicLieg", "skyfay", "simonerni"])
+    expect(authorsOf(pr(8, "x", ["dependencies"], { author: "dependabot[bot]" }))).toEqual(["dependabot[bot]"])
+    expect(nameList(["a"])).toBe("@a")
+    expect(nameList(["a", "b"])).toBe("@a and @b")
+    expect(nameList(["a", "b", "c"])).toBe("@a, @b and @c")
+    expect(entriesOf(p, config, "Skyfay")).toEqual(["- Close the leak by @MicLieg, @skyfay and @simonerni in #7"])
+  })
+
+  it("names reporters once, never the authors, the owner, maintainers or bots", () => {
+    const body = "Fixes the leak.\n\nReported-by: @simonerni, @Skyfay, @MicLieg, @x[bot]\n<!-- Reported-by: @hidden -->"
+    const issues = [{ number: 3, url: "u", author: "Simonerni" }, { number: 4, url: "u", author: "carol" }]
+    const p = pr(7, "Close the leak", ["security"], { author: "MicLieg", body, issues })
+    expect(reportersOf(p, config, "Skyfay")).toEqual(["Simonerni", "carol"])
+    expect(reportersOf(pr(8, "x", ["fix"], { author: "a", body: "Reported-by: @Owner" }), { ...config, maintainers: [] }, "owner")).toEqual([])
+    expect(entriesOf(p, config, "Skyfay")[0]).toBe("- Close the leak by @MicLieg in #7 reported by @Simonerni and @carol")
   })
 
   it("reads logins from Reported-by lines and GitHub noreply co-authors", () => {
@@ -266,13 +284,55 @@ describe("notices", () => {
       pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
       pr(2, "b", ["breaking"], { body: "## Breaking changes\n\nRename `A` to `B`.\n\n- in wrangler.jsonc\n## Tests\nx" }),
     ]
-    expect(notices(prs, config)).toEqual(["> ⚠️ **Breaking:** Rename `A` to `B`.\n>\n> - in wrangler.jsonc", "> ⚠️ **Before updating:** Migrate once."])
+    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename `A` to `B`.\n>\n> - in wrangler.jsonc\n>\n> **Before updating:** Migrate once."])
+  })
+})
+
+describe("security notice", () => {
+  const advisory = (severity: string | null, id = "GHSA-abcd-2345-wxyz") => ({ id, url: "u", credits: [], severity })
+
+  it("puts every breaking change and update note in one warning, the security notice below it", () => {
+    const prs = [
+      pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
+      pr(2, "b", ["security"], { advisories: [advisory("high")] }),
+      pr(3, "c", ["breaking"], { body: "## Breaking changes\nRename A." }),
+      pr(4, "d", ["breaking"], { body: "## Breaking changes\nRename B." }),
+    ]
+    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename A.\n>\n> **Breaking:** Rename B.\n>\n> **Before updating:** Migrate once.", SECURITY_ALERT])
+    expect(SECURITY_ALERT).toBe("> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible.")
+  })
+
+  it("comes with a high or critical advisory, not with a lower one, an unknown one or none", () => {
+    expect(notices([pr(4, "d", ["security"], { advisories: [advisory("critical")] })], config)).toEqual([SECURITY_ALERT])
+    expect(notices([pr(4, "d", ["security"], { advisories: [advisory("medium"), advisory("low", "GHSA-qqqq-rrrr-ssss")] })], config)).toEqual([])
+    expect(notices([pr(5, "deps: Update sharp to fix CVE-2026-1234", ["security"])], config)).toEqual([])
+    const unknown = [pr(6, "e", ["security"], { advisories: [advisory(null), advisory("high", "GHSA-qqqq-rrrr-ssss")] })]
+    expect(securityNotice(unknown, config)).toEqual({ show: true, unknown: ["GHSA-abcd-2345-wxyz"] })
+    expect(securityNotice([pr(7, "f", ["security"], { advisories: [advisory(null)] })], config).show).toBe(false)
+  })
+
+  it("follows the release labels on any pull request of the release, leaving it out wins", () => {
+    const low = pr(8, "g", ["security"], { advisories: [advisory("low")] })
+    const prepare = (labels: string[]) => pr(9, "Prepare", ["internal", ...labels], { headRef: "skyfay/release-next" })
+    expect(notices([low, prepare(["release: security notice"])], config)).toEqual([SECURITY_ALERT])
+    const high = pr(10, "h", ["security"], { advisories: [advisory("high")] })
+    expect(notices([high, prepare(["release: no security notice"])], config)).toEqual([])
+    expect(notices([high, prepare(["release: no security notice", "release: security notice"])], config)).toEqual([])
+    expect(config.releaseLabels.map((l) => l.id)).toContain("security notice")
+  })
+})
+
+describe("section order", () => {
+  it("puts security after the bug fixes", () => {
+    const ids = config.categories.map((c) => c.id)
+    expect(ids.slice(0, 8)).toEqual(["breaking", "feature", "improvement", "content", "design", "changed", "removed", "fix"])
+    expect(ids.slice(8)).toEqual(["security", "performance", "translations", "docs", "dependencies"])
   })
 })
 
 describe("release body", () => {
   it("is the notices, the sections and the Docker section", () => {
-    const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
+    const list = sections([pr(2, "packs: Add flags", ["feature"])], config, "Skyfay")
     expect(renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", config)).toBe(
       [
         "> ⚠️ **Before updating:** Back up.",
@@ -331,7 +391,7 @@ describe("release body", () => {
   })
 
   it("starts with the intro, never with a heading of its own", () => {
-    const list = sections([pr(2, "packs: Add flags", ["feature"])], config, repo, "Skyfay")
+    const list = sections([pr(2, "packs: Add flags", ["feature"])], config, "Skyfay")
     const body = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null })
     expect(body).toBe(["> ⚠️ **Before updating:** Back up.", "", "## What's Changed", "", "### ✨ Features", "", `- **packs**: Add flags ${link(2)}`, ""].join("\n"))
     const withIntro = renderBody(list, ["> ⚠️ **Before updating:** Back up."], "1.2.0", { ...config, docker: null }, "A big one.\n\nRead this first.")
@@ -392,17 +452,17 @@ describe("security advisories", () => {
     expect(advisoryUrl(repo, id)).toBe(`https://github.com/Skyfay/SkyLearn/security/advisories/${id}`)
   })
 
-  it("links the advisory and thanks its credits like a reporter, never maintainers or bots, each once", () => {
+  it("links the advisory and names its credits as reporters, never maintainers or bots, each once", () => {
     const advisories = [{ id, url: advisoryUrl(repo, id), credits: ["finder", "Skyfay", "helper[bot]", "Finder"] }]
     const p = pr(9, "account: Close the session leak", ["security"], { advisories, body: "Reported-by: @finder" })
-    expect(thanksOf(p, config, "Skyfay")).toEqual(["finder"])
-    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([
-      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) ([#9](https://github.com/Skyfay/SkyLearn/pull/9)) Thanks @finder`,
+    expect(reportersOf(p, config, "Skyfay")).toEqual(["finder"])
+    expect(entriesOf(p, config, "Skyfay")).toEqual([
+      `- **account**: Close the session leak ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) by @Skyfay in #9 reported by @finder`,
     ])
   })
 
   it("keeps the link when the credits could not be read", () => {
     const p = pr(10, "account: Close it", ["security"], { advisories: [{ id, url: advisoryUrl(repo, id), credits: null }] })
-    expect(entriesOf(p, config, repo, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) ([#10](https://github.com/Skyfay/SkyLearn/pull/10))`])
+    expect(entriesOf(p, config, "Skyfay")).toEqual([`- **account**: Close it ([${id}](https://github.com/Skyfay/SkyLearn/security/advisories/${id})) by @Skyfay in #10`])
   })
 })

@@ -9,7 +9,7 @@ The shared release flow of the Skyfay repositories: one way to label pull reques
 ## The flow
 
 1. **Every pull request** into `dev` gets exactly one changelog label and a title that can stand in the release notes. The `pr-check` workflow refuses it otherwise.
-2. **The release bot** keeps a release preparation pull request (`skyfay/release-next` → `dev`) up to date after every merge into `dev`: it sets the version of the next release in the version files and previews the notes in its description. A `release: major`, `release: minor` or `release: patch` label on it chooses another version, `release: beta` a prerelease.
+2. **The release bot** keeps a release preparation pull request (`skyfay/release-next` → `dev`) up to date after every merge into `dev`: it sets the version of the next release in the version files and previews the notes in its description. A `release: major`, `release: minor` or `release: patch` label on it chooses another version, `release: beta` a prerelease, and `release: security notice` or `release: no security notice` adds or leaves out the security notice.
 3. **Merging the preparation pull request** makes the bot open the release pull request (`dev` → `main`), titled `Release`. Keep that title (`Release vX.Y.Z` is accepted too, the version must match): a release has no subtitle, and the check fails on any other title. Text written in its description (optional, for something special, Markdown, English) appears at the top of the release notes. Nobody types the version: it comes from the version files. Its check fails while the version is not above the last tag.
 4. **Merging it** runs `release.yml` on `main`: notes and title from the pull requests merged since the last tag, images built and smoke-tested per platform, pushed and tagged, and only then the GitHub release with its tag. The bot then comments "Released in vX.Y.Z" on every pull request of the release and on the issues named in their `Issue:` lines. If a step fails, nothing is published, fix the cause and re-run the failed jobs.
 
@@ -26,7 +26,6 @@ Each pull request gets exactly one label. All of them start with `changelog: `, 
 | Label | Section in the notes | Version step | SkyLearn | SkySend | DBackup | SkyPing | SkyChess |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `changelog: breaking` | ⚠️ Breaking Changes | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `changelog: security` | 🔒 Security | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: feature` | ✨ Features | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: improvement` | 🚀 Improvements | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: content` | 📚 Content | minor | ✓ | | | | |
@@ -34,6 +33,7 @@ Each pull request gets exactly one label. All of them start with `changelog: `, 
 | `changelog: changed` | 🔄 Changed | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: removed` | 🗑 Removed | minor | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: fix` | 🐛 Bug Fixes | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `changelog: security` | 🔒 Security | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: performance` | ⚡ Performance | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `changelog: translations` | 🌐 Translations | patch | ✓ | ✓ | | ✓ | ✓ |
 | `changelog: docs` | 📝 Documentation | patch | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -43,7 +43,7 @@ Each pull request gets exactly one label. All of them start with `changelog: `, 
 - `content` and `design` are SkyLearn's own (`extraCategories` in its `.github/release.json`), the rest are shared. `translations` is for the repositories whose app is translated: DBackup's app has one language (only its website is translated), so it does not use the label.
 - `changed` is for existing behaviour that works differently now, `removed` for a feature or option that is gone (with `## Breaking changes` and `changelog: breaking` instead when operators must act).
 - `changelog: internal` is for CI, tests, tooling, refactoring and follow-ups to unreleased work.
-- With two labels, the first one in the order of the table wins. A pull request merged without a label lands under *Other Changes* and counts as a patch. Pull requests of bots need a label like everyone else's.
+- The sections of the notes follow the order of the table: what users notice first, then bug fixes and security. With two labels, `breaking` wins, then `security`, then the first one in the order of the table. A pull request merged without a label lands under *Other Changes* and counts as a patch. Pull requests of bots need a label like everyone else's.
 - The largest step of the listed pull requests sets the next version. **A breaking change is a minor step:** a major version is only ever chosen by hand.
 
 ### Writing a pull request
@@ -52,15 +52,24 @@ How to title a pull request, which label to give it, the sections and lines of i
 
 ### How the notes read
 
-A line ends with its references, each in brackets and a link: the issues, the advisories, then always the pull request as a bare number, the thanks follow when there is someone to thank. `- **self-hosting**: Cap the storage (Issue [#88](…)) ([#118](…)) Thanks @MicLieg`, `- **account**: Check the redirect ([GHSA-…](…)) ([#162](…)) Thanks @a, @b`, `- **packs**: Add flags ([#119](…))`. Several issues read `(Issues #12, #15)`. Every line of a `## Changelog` section gets the same references.
+A line reads like GitHub's own notes: the text, the advisories as links, then who wrote it and the pull request, then who asked for it. `- **self-hosting**: Cap the storage by @MicLieg in #118 requested by @anna`, `- **account**: Check the redirect ([GHSA-…](…)) by @a and @b in #162 reported by @c`, `- **packs**: Add flags by @Skyfay in #119`. The pull request number and the logins stay bare, so GitHub shows them as references and mentions, not as blue links. Authors are the author of the pull request, the authors of its commits (merge commits left out) and their co-authors, the owner included. Reporters are whoever opened the issues of its `Issue:` lines, the `Reported-by:` logins and the advisory credits, without the owner, the maintainers and the authors. They are `reported by` in the `fix` and `security` sections and `requested by` everywhere else. Every line of a `## Changelog` section gets the same end. The preview in the release preparation pull request puts the logins in code spans, so nobody is notified on every update.
 
-The credits of an advisory are read when the release is published. A published advisory is readable with the workflow token. A draft is readable only with a token that may read security advisories, such as the release bot's (`bot-client-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one, the link stays, the run summary warns, and a `Reported-by` line in the pull request gives the thanks instead.
+The credits of an advisory are read when the release is published. A published advisory is readable with the workflow token. A draft is readable only with a token that may read security advisories, such as the release bot's (`bot-client-id`) or one passed as the `advisory-token` secret of `release.yml`. Without one, the link stays, the run summary warns, and a `Reported-by` line in the pull request names the reporter instead.
 
 ## Versions and titles
 
 - The bot and `pnpm release:prepare` (or `auto`) take the step the labels ask for. On the preparation pull request the labels `release: patch`, `release: minor` and `release: major` overrule it (the largest one wins), locally `patch`, `minor`, `major` or an exact version like `2.0.0` do.
 - `release: beta` on the preparation pull request, or `--beta` locally, makes it the next prerelease of that version, `X.Y.Z-beta.N`, counted from the existing tags (only when `prerelease` is on). A prerelease is marked as such on GitHub, its notes list the pull requests since the tag before it, and its images get `:vX.Y.Z-beta.N` and `:beta`, never `:latest` or `:vX`.
-- A release is named `vX.Y.Z`, always, and its tag is an annotated tag with the message `vX.Y.Z`. There is no subtitle. The notes are, in this order: the description of the release pull request as free text, when someone wrote one (HTML comments, like the bot's hint, are left out), the `Breaking`/`Before updating` notices, then `## What's Changed` with the sections, the thanks and the 🐳 Docker section. The version always comes from the version files, the title of the release pull request is `Release`, or `Release vX.Y.Z` with the version of the version files.
+- A release shows at most two GitHub alerts on top. One yellow `> [!WARNING]` holds every breaking change (**Breaking:**) and then every other update note (**Before updating:**). Below it, the violet security notice:
+
+  ```markdown
+  > [!IMPORTANT]
+  > This release contains important security fixes. Please update as soon as possible.
+  ```
+
+  It comes on its own when an advisory of the repository in the release (an `Advisory:` line) has the severity High or Critical. The tool reads the severity level, not the CVSS score, because an advisory may have no score. A Low or Medium advisory, a dependency update without an advisory of its own, or an advisory whose severity is unknown (not set, or not readable) brings no notice, the last one with a warning in the run. The label `release: security notice` on any pull request of the release, the preparation pull request for one, adds it anyway, `release: no security notice` leaves it out (this one wins if both are set). Every advisory is listed in the Security section either way.
+- The severity and the credits come from `GET /repos/{owner}/{repo}/security-advisories/{ghsa_id}`. A published advisory is readable with the workflow token, a draft or one in triage only with the release bot (its app needs "Repository security advisories: read") or the `advisory-token` secret of `release.yml`.
+- A release is named `vX.Y.Z`, always, and its tag is an annotated tag with the message `vX.Y.Z`. There is no subtitle. The notes are, in this order: the description of the release pull request as free text, when someone wrote one (HTML comments, like the bot's hint, are left out), the alerts (the warning with the breaking changes and update notes, then the security notice), then `## What's Changed` with the sections and the 🐳 Docker section. The version always comes from the version files, the title of the release pull request is `Release`, or `Release vX.Y.Z` with the version of the version files.
 - The first release of a repository (no tag yet) takes the overview from the file `initialRelease` names, when there is one.
 
 ## Using it in a repository
@@ -89,7 +98,7 @@ Every key is optional, the shared defaults are in [`release-tool/defaults.json`]
 | `extraCategories` | Categories of this repository, each placed `after` a category id (or at the end). |
 | `scopes` | The scopes a title starts with, in the order the notes group them. Without any, titles need no scope. |
 | `internalScopes` | Added to the shared internal scopes. |
-| `maintainers` | GitHub logins never thanked, besides the repository owner. |
+| `maintainers` | GitHub logins never named as reporters, besides the repository owner. They are named as authors like everyone else. |
 | `versionFiles` | The files that carry the version, the first one is read. A plain path replaces the first `"version": "…"`, a `pattern` its first capture group. |
 | `prerelease` | Whether `X.Y.Z-beta.N` releases are allowed. |
 | `docker` | The images and platforms named in the 🐳 Docker section of the notes, `null` for none. An image is its full name (`ghcr.io/skyfay/myapp`) or `{ "image": "ghcr.io/skyfay/myapp-worker", "label": "Worker" }`: labelled images get a line each, the others share an `Images` line. An image with a fixed tag adds `"tag": "ci"` (and `"stableOnly": true` to leave it out of prereleases), it gets a line of its own after *Also tagged as*. List every image the release builds. |

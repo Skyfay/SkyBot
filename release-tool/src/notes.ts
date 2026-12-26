@@ -10,10 +10,10 @@ export type PullRequest = {
   body: string | null
   labels: string[]
   author: string
-  /** Logins of everyone who wrote a commit of the pull request, co-authors included. */
+  /** Logins of everyone who wrote a commit of the pull request (merge commits left out), co-authors included. */
   contributors: string[]
-  /** The issues of its `Issue: #N` lines (they link the issue, they never close it). */
-  issues: { number: number; url: string }[]
+  /** The issues of its `Issue: #N` lines (they link the issue, they never close it), with who opened each. */
+  issues: { number: number; url: string; author?: string | null }[]
   /**
    * The security advisories of `Advisory: GHSA-...` lines, with the logins GitHub credits on each.
    * `credits` is null when the advisory could not be read (a draft the token cannot see).
@@ -72,9 +72,16 @@ export function isBot(login: string): boolean {
 
 export type Section = Category | "hidden" | "unlabeled"
 
-/** The section of a pull request: a category, "hidden" or "unlabeled". The first category in config order wins. */
+/** Categories that win over the others when a pull request has several labels, whatever their order in the notes. */
+const FIRST = ["breaking", "security"]
+
+/**
+ * The section of a pull request: a category, "hidden" or "unlabeled". With several labels,
+ * `breaking` wins, then `security`, then the first category in config order.
+ */
 export function sectionOf(pr: Pick<PullRequest, "labels" | "author">, config: Config): Section {
-  const category = config.categories.find((c) => pr.labels.includes(labelOf(config, c.id)))
+  const ranked = [...config.categories].sort((a, b) => Number(FIRST.includes(b.id)) - Number(FIRST.includes(a.id)) || FIRST.indexOf(a.id) - FIRST.indexOf(b.id))
+  const category = ranked.find((c) => pr.labels.includes(labelOf(config, c.id)))
   if (category) return category
   if (config.hidden.some((h) => pr.labels.includes(labelOf(config, h.id)))) return "hidden"
   return "unlabeled"
@@ -187,7 +194,8 @@ export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author"
   return null
 }
 
-export type Advisory = { id: string; url: string; credits: string[] | null }
+/** A security advisory of the repository: `credits` and `severity` are null when it could not be read, `severity` also when none is set. */
+export type Advisory = { id: string; url: string; credits: string[] | null; severity?: string | null }
 
 const GHSA = /\bGHSA(?:-[0-9a-z]{4}){3}\b/gi
 
@@ -244,36 +252,62 @@ export function coAuthors(message: string): string[] {
   return [...message.matchAll(/^co-authored-by:.*<([^>]+)>\s*$/gim)].map((m) => loginFromEmail(m[1])).filter((l): l is string => l !== null)
 }
 
-/** Everyone to thank for a pull request: its author, commit authors, co-authors and reporters, without maintainers and bots. */
-export function thanksOf(pr: PullRequest, config: Config, owner: string): string[] {
-  const skip = new Set([owner, ...config.maintainers].map((l) => l.toLowerCase()))
+/** `@a`, `@a and @b`, `@a, @b and @c`. */
+export function nameList(logins: string[]): string {
+  const names = logins.map((l) => `@${l}`)
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "")
+}
+
+function addOnce(out: string[], seen: Set<string>, login: string): void {
+  const key = login.toLowerCase()
+  if (seen.has(key)) return
+  seen.add(key)
+  out.push(login)
+}
+
+/**
+ * Who wrote a pull request: its author first, then the authors and co-authors of its commits, each
+ * once. Bots are left out unless one opened the pull request (Dependabot, say). The owner and the
+ * maintainers are named like everyone else.
+ */
+export function authorsOf(pr: PullRequest): string[] {
   const seen = new Set<string>()
   const out: string[] = []
-  const credited = (pr.advisories ?? []).flatMap((a) => a.credits ?? [])
-  for (const login of [pr.author, ...pr.contributors, ...reportedBy(pr.body), ...credited]) {
-    const key = login.toLowerCase()
-    if (skip.has(key) || isBot(key) || seen.has(key)) continue
-    seen.add(key)
-    out.push(login)
-  }
+  addOnce(out, seen, pr.author)
+  for (const login of pr.contributors) if (!isBot(login)) addOnce(out, seen, login)
   return out
 }
 
-/** The lines of one pull request in the notes, with its scope, its issues, advisories and number, and the thanks. */
-export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: string): string[] {
+/**
+ * Who asked for a pull request: whoever opened the issues of its `Issue:` lines, the logins of its
+ * `Reported-by:` lines and the credits of its advisories, each once. Never its authors, the owner,
+ * the maintainers or bots.
+ */
+export function reportersOf(pr: PullRequest, config: Config, owner: string): string[] {
+  const seen = new Set([owner, ...config.maintainers, ...authorsOf(pr)].map((l) => l.toLowerCase()))
+  const out: string[] = []
+  const opened = pr.issues.map((i) => i.author).filter((l): l is string => !!l)
+  const credited = (pr.advisories ?? []).flatMap((a) => a.credits ?? [])
+  for (const login of [...opened, ...reportedBy(pr.body), ...credited]) if (!isBot(login)) addOnce(out, seen, login)
+  return out
+}
+
+/** The ids of the sections whose reporters reported a problem, everyone else requested the change. */
+const REPORTED = ["fix", "security"]
+
+/**
+ * The lines of one pull request in the notes, in the form of GitHub's own notes:
+ * `- **scope**: Text (GHSA-…) by @a and @b in #163 reported by @c`. The advisories are links, the
+ * pull request number and the logins stay bare, so GitHub shows them as references.
+ */
+export function entriesOf(pr: PullRequest, config: Config, owner: string): string[] {
   const { scope, text: title } = splitTitle(pr.title, config)
   const section = sectionOf(pr, config)
   const own = typeof section === "object" ? section.scope : undefined
-  // `(Issue #12) (GHSA-…) (#34) Thanks @a, @b`: the issues and advisories first, the pull request
-  // always, each a link, the thanks only when there is someone to thank.
-  const issues = pr.issues.map((i) => `[#${i.number}](${i.url})`)
-  const refs = [
-    ...(issues.length ? [`(${issues.length > 1 ? "Issues" : "Issue"} ${issues.join(", ")})`] : []),
-    ...(pr.advisories ?? []).map((a) => `([${a.id}](${a.url}))`),
-    `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`,
-  ]
-  const people = thanksOf(pr, config, owner)
-  const tail = ` ${refs.join(" ")}${people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")}` : ""}`
+  const advisories = (pr.advisories ?? []).map((a) => ` ([${a.id}](${a.url}))`).join("")
+  const reporters = reportersOf(pr, config, owner)
+  const verb = typeof section === "object" && REPORTED.includes(section.id) ? "reported" : "requested"
+  const tail = `${advisories} by ${nameList(authorsOf(pr))} in #${pr.number}${reporters.length ? ` ${verb} by ${nameList(reporters)}` : ""}`
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
   // A line of the `## Changelog` section may name its own scope, otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {
@@ -286,7 +320,7 @@ export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: 
 export type NotesSection = { id: string; title: string; bump: Bump; prs: PullRequest[]; entries: string[] }
 
 /** The visible sections in config order, the unlabeled pull requests last. Empty sections are left out. */
-export function sections(prs: PullRequest[], config: Config, repo: string, owner: string): NotesSection[] {
+export function sections(prs: PullRequest[], config: Config, owner: string): NotesSection[] {
   const byId = new Map<string, NotesSection>()
   for (const c of config.categories) byId.set(c.id, { id: c.id, title: c.title, bump: c.bump, prs: [], entries: [] })
   byId.set("", { id: "", title: config.unlabeled.title, bump: config.unlabeled.bump, prs: [], entries: [] })
@@ -304,7 +338,7 @@ export function sections(prs: PullRequest[], config: Config, repo: string, owner
     .filter((s) => s.prs.length)
     .map((s) => {
       const sorted = [...s.prs].sort((a, b) => scopeRank(a) - scopeRank(b) || a.number - b.number)
-      return { ...s, prs: sorted, entries: sorted.flatMap((pr) => entriesOf(pr, config, repo, owner)) }
+      return { ...s, prs: sorted, entries: sorted.flatMap((pr) => entriesOf(pr, config, owner)) }
     })
 }
 
@@ -321,18 +355,54 @@ export function autoVersion(lastRelease: string, list: NotesSection[]): string |
   return bump ? nextVersion(lastRelease, bump) : null
 }
 
-/** The notices at the top of a release: the breaking changes, then other update notes. */
+/** The alert of a release that fixes a serious vulnerability of its own. */
+export const SECURITY_ALERT = "> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible."
+
+/** The severities of an advisory that bring the security notice on their own. */
+export const NOTICE_SEVERITIES = ["high", "critical"]
+
+/** The release labels that add or leave out the security notice whatever the severities say. */
+export const SECURITY_NOTICE_LABEL = "security notice"
+export const NO_SECURITY_NOTICE_LABEL = "no security notice"
+
+/**
+ * Whether a release gets the security notice, and the advisories whose severity is unknown (not
+ * readable, or none set). The label `release: no security notice` on any pull request of the release
+ * (the release preparation pull request, say) leaves it out, `release: security notice` adds it.
+ * Without either, an advisory of the repository with a severity in NOTICE_SEVERITIES brings it. An
+ * advisory of unknown severity never does. Every advisory is still listed in its section.
+ */
+export function securityNotice(prs: PullRequest[], config: Config): { show: boolean; unknown: string[] } {
+  const labels = prs.flatMap((p) => p.labels)
+  const advisories = prs.filter((p) => isChange(p, config)).flatMap((p) => p.advisories ?? [])
+  const unknown = [...new Set(advisories.filter((a) => !a.severity).map((a) => a.id))]
+  if (labels.includes(`${config.releaseLabelPrefix}${NO_SECURITY_NOTICE_LABEL}`)) return { show: false, unknown }
+  if (labels.includes(`${config.releaseLabelPrefix}${SECURITY_NOTICE_LABEL}`)) return { show: true, unknown }
+  return { show: advisories.some((a) => NOTICE_SEVERITIES.includes(a.severity ?? "")), unknown }
+}
+
+/** One note in an alert: its first line with a bold lead (`**Breaking:** …`), the rest as it is. */
+function quoted(lead: string, text: string): string[] {
+  const [first, ...rest] = text.split("\n")
+  return [`> **${lead}:** ${first}`, ...rest.map((l) => (l ? `> ${l}` : ">"))]
+}
+
+/**
+ * The notices at the top of a release, at most two GitHub alerts: one `[!WARNING]` with every
+ * breaking change and then every before-updating note, and below it the `[!IMPORTANT]` security
+ * notice when `securityNotice` says so.
+ */
 export function notices(prs: PullRequest[], config: Config): string[] {
-  const out: { breaking: boolean; text: string }[] = []
+  const notes: { breaking: boolean; text: string }[] = []
   for (const pr of prs.filter((p) => isChange(p, config))) {
     const text = breakingText(pr.body)
-    if (text) out.push({ breaking: pr.labels.includes(breakingLabel(config)), text })
+    if (text) notes.push({ breaking: pr.labels.includes(breakingLabel(config)), text })
   }
-  return [...out.filter((n) => n.breaking), ...out.filter((n) => !n.breaking)].map((n) => {
-    const [first, ...rest] = n.text.split("\n")
-    const head = `> ⚠️ **${n.breaking ? "Breaking" : "Before updating"}:** ${first}`
-    return [head, ...rest.map((l) => (l ? `> ${l}` : ">"))].join("\n")
-  })
+  const ordered = [...notes.filter((n) => n.breaking), ...notes.filter((n) => !n.breaking)]
+  const warning = ordered.length
+    ? ["> [!WARNING]", ...ordered.flatMap((n, i) => [...(i ? [">"] : []), ...quoted(n.breaking ? "Breaking" : "Before updating", n.text)])].join("\n")
+    : null
+  return [...(warning ? [warning] : []), ...(securityNotice(prs, config).show ? [SECURITY_ALERT] : [])]
 }
 
 /**

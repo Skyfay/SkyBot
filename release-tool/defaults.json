@@ -3,12 +3,12 @@
   "labelPrefix": "changelog: ",
   "categories": [
     { "id": "breaking", "title": "⚠️ Breaking Changes", "bump": "minor", "color": "b60205", "description": "needs action from users or admins" },
-    { "id": "security", "title": "🔒 Security", "bump": "patch", "color": "5319e7", "description": "security fix or hardening" },
     { "id": "feature", "title": "✨ Features", "bump": "minor", "color": "1d76db", "description": "new feature" },
     { "id": "improvement", "title": "🚀 Improvements", "bump": "minor", "color": "a2eeef", "description": "better behaviour of an existing feature" },
     { "id": "changed", "title": "🔄 Changed", "bump": "minor", "color": "f9d0c4", "description": "existing behaviour that works differently now" },
     { "id": "removed", "title": "🗑 Removed", "bump": "minor", "color": "e4e669", "description": "a feature or option that is gone" },
     { "id": "fix", "title": "🐛 Bug Fixes", "bump": "patch", "color": "d73a4a", "description": "bug fix" },
+    { "id": "security", "title": "🔒 Security", "bump": "patch", "color": "5319e7", "description": "security fix or hardening" },
     { "id": "performance", "title": "⚡ Performance", "bump": "patch", "color": "fbca04", "description": "faster or lighter" },
     { "id": "translations", "title": "🌐 Translations", "bump": "patch", "color": "bfdadc", "description": "texts and languages" },
     { "id": "docs", "title": "📝 Documentation", "bump": "patch", "color": "0075ca", "description": "documentation" },
@@ -22,7 +22,9 @@
     { "id": "major", "color": "b60205", "description": "on the release preparation pull request: the next release is a major version" },
     { "id": "minor", "color": "1d76db", "description": "on the release preparation pull request: the next release is a minor version" },
     { "id": "patch", "color": "0e8a16", "description": "on the release preparation pull request: the next release is a patch version" },
-    { "id": "beta", "color": "fbca04", "description": "on the release preparation pull request: the next release is a prerelease X.Y.Z-beta.N" }
+    { "id": "beta", "color": "fbca04", "description": "on the release preparation pull request: the next release is a prerelease X.Y.Z-beta.N" },
+    { "id": "security notice", "color": "5319e7", "description": "on a pull request of the release: show the security notice on top of the release notes" },
+    { "id": "no security notice", "color": "ededed", "description": "on a pull request of the release: leave the security notice out of the release notes" }
   ],
   "releasePrepareBranch": "skyfay/release-next",
   "unlabeled": { "title": "Other Changes", "bump": "patch" },
