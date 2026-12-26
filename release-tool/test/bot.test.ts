@@ -11,7 +11,7 @@ import {
   quietMentions,
   shortReferences,
   releasedComment,
-  RELEASE_PULL_TITLE,
+  releasePullTitle,
   RELEASE_PULL_HINT,
 } from "../src/bot.ts"
 import { config } from "./helpers.ts"
@@ -90,7 +90,8 @@ describe("plan", () => {
 
 describe("texts", () => {
   it("titles the release pull request Release and explains the optional description", () => {
-    expect(RELEASE_PULL_TITLE).toBe("Release")
+    expect(releasePullTitle("5.2.0")).toBe("Release v5.2.0")
+    expect(releasePullTitle("v1.0.0-beta.2")).toBe("Release v1.0.0-beta.2")
     expect(RELEASE_PULL_HINT).toMatch(/^<!--[\s\S]*top of the release notes[\s\S]*-->\n$/)
   })
   it("keeps mentions quiet in previews", () => {

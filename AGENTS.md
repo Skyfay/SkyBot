@@ -102,7 +102,7 @@ What you may do there:
 
 Merging the preparation pull request makes the bot open `dev` → `main`.
 
-- **Title:** always `Release`. `Release vX.Y.Z` with the version of the version files is accepted too. A release has no subtitle, and any other title fails the check.
+- **Title:** `Release vX.Y.Z` with the version of the version files. The bot sets it and changes it when the version changes, nobody types it. Plain `Release` is accepted too. A release has no subtitle, and any other title fails the check. The title never changes the name or the tag of the release, those come from the version files.
 - **Description:** optional, for something special only. Text written there (Markdown, English) appears at the top of the release notes, above "What's Changed". Leave it empty unless the owner asks for an intro. The bot's hint is an HTML comment and is left out.
 - **Merging it** publishes the release:
   1. It runs the repository's checks again and builds and tests the images.

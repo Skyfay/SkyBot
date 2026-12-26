@@ -31,7 +31,7 @@ import {
   releasedComment,
   RELEASED_MARKER,
   RELEASE_PULL_HINT,
-  RELEASE_PULL_TITLE,
+  releasePullTitle,
   type Override,
 } from "./bot.ts"
 import { labelOf, loadConfig, type Config } from "./config.ts"
@@ -369,7 +369,7 @@ function checkPr(): void {
   console.log("Changelog label and title are fine.")
 }
 
-/** A release pull request needs a version above the last tag and the title `Release` (or `Release vX.Y.Z`). */
+/** A release pull request needs a version above the last tag and the title `Release vX.Y.Z` (or `Release`). */
 function checkReleasePr(title: string, body: string | null): void {
   const all = tags()
   const version = currentVersion()
@@ -512,11 +512,19 @@ function releasePr(dryRun: boolean): void {
   }
 }
 
-/** Opens the release pull request dev → main for the version on dev, unless one is open. */
+/**
+ * Opens the release pull request dev → main titled `Release vX.Y.Z` for the version on dev, or
+ * brings the title of the open one in step when the version changed. The edit runs its title check again.
+ */
 function openReleasePull(repo: string, version: string, all: string[], dryRun: boolean): void {
   const open = openPulls(repo, config.devBranch, config.releaseBranch)[0]
-  if (open) return summary(`The release pull request is open: ${open.html_url}`)
-  const title = RELEASE_PULL_TITLE
+  const title = releasePullTitle(version)
+  if (open && open.title === title) return summary(`The release pull request is open: ${open.html_url}`)
+  if (open) {
+    if (dryRun) return summary(`Would retitle the release pull request ${open.html_url} from "${open.title}" to "${title}".`)
+    gh([`repos/${repo}/pulls/${open.number}`, "-X", "PATCH"], { title })
+    return summary(`Retitled the release pull request ${open.html_url}: ${title}`)
+  }
   if (dryRun) return summary(`Would open the release pull request ${config.devBranch} → ${config.releaseBranch} for ${version}: ${title}`)
   const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: RELEASE_PULL_HINT, head: config.devBranch, base: config.releaseBranch })
   summary(`Opened the release pull request ${created.html_url}: ${title}`)
