@@ -103,8 +103,8 @@ What you may do there:
 Merging the preparation pull request makes the bot open `dev` → `main`.
 
 - **Title:** `Release vX.Y.Z` with the version of the version files. The bot sets it and changes it when the version changes, nobody types it. Plain `Release` is accepted too. A release has no subtitle, and any other title fails the check. The title never changes the name or the tag of the release, those come from the version files.
-- **Description:** optional, for something special only. Text written there (Markdown, English) appears at the top of the release notes, above "What's Changed". Leave it empty unless the owner asks for an intro. The bot's hint is an HTML comment and is left out.
-- **Preview:** the bot writes the notes the release will get, with the intro on top, in one comment of its own and updates that comment after every merge into `dev`. It never adds a second one. Do not edit it, it is overwritten.
+- **Description:** optional, for something special only. Text written there (Markdown, English) appears at the top of the release notes, below the alerts and above "What's Changed". Leave it empty unless the owner asks for an intro. The bot's hint is an HTML comment and is left out.
+- **Preview:** the bot writes the notes the release will get, with the alerts and the intro on top, in one comment of its own and updates that comment after every merge into `dev`. It never adds a second one. Do not edit it, it is overwritten.
 - **Merging it** publishes the release:
   1. It runs the repository's checks again and builds and tests the images.
   2. It pushes the images and creates the annotated tag `vX.Y.Z`.
@@ -115,8 +115,8 @@ Merging the preparation pull request makes the bot open `dev` → `main`.
 
 The notes are, in this order:
 
-1. The optional intro.
-2. At most two GitHub alerts: one `[!WARNING]` with every breaking change and then every before-updating note, below it the `[!IMPORTANT]` security notice when an advisory of the release is High or Critical (or the labels above say so).
+1. At most two GitHub alerts: the `[!IMPORTANT]` security notice when an advisory of the release is High or Critical (or the labels above say so), below it one `[!WARNING]` with every breaking change and then every before-updating note.
+2. The optional intro.
 3. `## What's Changed`, with one section per label in the order of the table above: Security comes after Bug Fixes.
 4. The Docker section.
 

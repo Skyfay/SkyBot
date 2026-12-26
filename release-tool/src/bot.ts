@@ -62,7 +62,7 @@ export function plan(devVersion: string, tags: string[], next: string | null): P
 }
 
 /** The description the bot gives the pull request dev → main: only a hint, which the release leaves out. */
-export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text written here (Markdown, English) appears at the top of the release notes. The bot keeps the title `Release vX.Y.Z` in step with the version. -->\n"
+export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text written here (Markdown, English) appears at the top of the release notes, below the security and breaking-change alerts. The bot keeps the title `Release vX.Y.Z` in step with the version. -->\n"
 
 /** The title of the pull request dev → main: the version it releases, no subtitle. */
 export function releasePullTitle(version: string): string {
@@ -103,7 +103,7 @@ export function releasePreviewComment(title: string, notes: string, repo: string
     RELEASE_PREVIEW_MARKER,
     `# Preview of ${title}`,
     "",
-    "The release bot updates this comment after every merge into `dev`. Text written in the description of this pull request goes on top of the notes.",
+    "The release bot updates this comment after every merge into `dev`. Text written in the description of this pull request goes on top of the notes, below the alerts.",
     "",
     shortReferences(quietMentions(notes), repo).trim(),
     "",
@@ -122,7 +122,7 @@ export function prepareBody(version: string, title: string, notes: string, confi
     `- **Merging it** opens the release pull request \`${config.devBranch}\` → \`${config.releaseBranch}\`, merging that one publishes the release.`,
     `- **Another version:** add \`${p}major\`, \`${p}minor\` or \`${p}patch\` to this pull request${config.prerelease ? `, or \`${p}beta\` for a prerelease` : ""}.`,
     `- **Security notice:** \`${p}security notice\` shows it on top of the release, \`${p}no security notice\` leaves it out. Without either, an advisory with the severity High or Critical brings it.`,
-    "- **The release** is named `vX.Y.Z`. Text written in the description of the release pull request into main (optional) goes on top of its notes.",
+    "- **The release** is named `vX.Y.Z`. Text written in the description of the release pull request into main (optional) goes on top of its notes, below the alerts.",
     "",
     `# Preview of ${title}`,
     "",
