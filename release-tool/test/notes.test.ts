@@ -25,6 +25,7 @@ import {
   renderBody,
   renderInitialBody,
   SECURITY_ALERT,
+  securityNotice,
   reportedBy,
   reportersOf,
   sectionOf,
@@ -283,26 +284,41 @@ describe("notices", () => {
       pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
       pr(2, "b", ["breaking"], { body: "## Breaking changes\n\nRename `A` to `B`.\n\n- in wrangler.jsonc\n## Tests\nx" }),
     ]
-    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename `A` to `B`.\n>\n> - in wrangler.jsonc", "> [!IMPORTANT]\n> **Before updating:** Migrate once."])
+    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename `A` to `B`.\n>\n> - in wrangler.jsonc\n>\n> **Before updating:** Migrate once."])
   })
 })
 
-describe("security alert", () => {
-  const advisory = { id: "GHSA-abcd-2345-wxyz", url: "u", credits: [] }
+describe("security notice", () => {
+  const advisory = (severity: string | null, id = "GHSA-abcd-2345-wxyz") => ({ id, url: "u", credits: [], severity })
 
-  it("comes after the breaking changes when a pull request fixes an advisory of the repository", () => {
+  it("puts every breaking change and update note in one warning, the security notice below it", () => {
     const prs = [
       pr(1, "a", ["feature"], { body: "## Before updating\nMigrate once." }),
-      pr(2, "b", ["security"], { advisories: [advisory] }),
+      pr(2, "b", ["security"], { advisories: [advisory("high")] }),
       pr(3, "c", ["breaking"], { body: "## Breaking changes\nRename A." }),
+      pr(4, "d", ["breaking"], { body: "## Breaking changes\nRename B." }),
     ]
-    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename A.", SECURITY_ALERT, "> [!IMPORTANT]\n> **Before updating:** Migrate once."])
+    expect(notices(prs, config)).toEqual(["> [!WARNING]\n> **Breaking:** Rename A.\n>\n> **Breaking:** Rename B.\n>\n> **Before updating:** Migrate once.", SECURITY_ALERT])
     expect(SECURITY_ALERT).toBe("> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible.")
   })
 
-  it("also reads the Advisory line, and stays away without an advisory of its own", () => {
-    expect(notices([pr(4, "d", ["security"], { body: "Advisory: GHSA-abcd-2345-wxyz" })], config)).toEqual([SECURITY_ALERT])
+  it("comes with a high or critical advisory, not with a lower one, an unknown one or none", () => {
+    expect(notices([pr(4, "d", ["security"], { advisories: [advisory("critical")] })], config)).toEqual([SECURITY_ALERT])
+    expect(notices([pr(4, "d", ["security"], { advisories: [advisory("medium"), advisory("low", "GHSA-qqqq-rrrr-ssss")] })], config)).toEqual([])
     expect(notices([pr(5, "deps: Update sharp to fix CVE-2026-1234", ["security"])], config)).toEqual([])
+    const unknown = [pr(6, "e", ["security"], { advisories: [advisory(null), advisory("high", "GHSA-qqqq-rrrr-ssss")] })]
+    expect(securityNotice(unknown, config)).toEqual({ show: true, unknown: ["GHSA-abcd-2345-wxyz"] })
+    expect(securityNotice([pr(7, "f", ["security"], { advisories: [advisory(null)] })], config).show).toBe(false)
+  })
+
+  it("follows the release labels on any pull request of the release, leaving it out wins", () => {
+    const low = pr(8, "g", ["security"], { advisories: [advisory("low")] })
+    const prepare = (labels: string[]) => pr(9, "Prepare", ["internal", ...labels], { headRef: "skyfay/release-next" })
+    expect(notices([low, prepare(["release: security notice"])], config)).toEqual([SECURITY_ALERT])
+    const high = pr(10, "h", ["security"], { advisories: [advisory("high")] })
+    expect(notices([high, prepare(["release: no security notice"])], config)).toEqual([])
+    expect(notices([high, prepare(["release: no security notice", "release: security notice"])], config)).toEqual([])
+    expect(config.releaseLabels.map((l) => l.id)).toContain("security notice")
   })
 })
 

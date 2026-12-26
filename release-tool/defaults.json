@@ -22,7 +22,9 @@
     { "id": "major", "color": "b60205", "description": "on the release preparation pull request: the next release is a major version" },
     { "id": "minor", "color": "1d76db", "description": "on the release preparation pull request: the next release is a minor version" },
     { "id": "patch", "color": "0e8a16", "description": "on the release preparation pull request: the next release is a patch version" },
-    { "id": "beta", "color": "fbca04", "description": "on the release preparation pull request: the next release is a prerelease X.Y.Z-beta.N" }
+    { "id": "beta", "color": "fbca04", "description": "on the release preparation pull request: the next release is a prerelease X.Y.Z-beta.N" },
+    { "id": "security notice", "color": "5319e7", "description": "on a pull request of the release: show the security notice on top of the release notes" },
+    { "id": "no security notice", "color": "ededed", "description": "on a pull request of the release: leave the security notice out of the release notes" }
   ],
   "releasePrepareBranch": "skyfay/release-next",
   "unlabeled": { "title": "Other Changes", "bump": "patch" },

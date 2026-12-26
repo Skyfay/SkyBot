@@ -194,7 +194,8 @@ export function titleProblem(pr: Pick<PullRequest, "title" | "labels" | "author"
   return null
 }
 
-export type Advisory = { id: string; url: string; credits: string[] | null }
+/** A security advisory of the repository: `credits` and `severity` are null when it could not be read, `severity` also when none is set. */
+export type Advisory = { id: string; url: string; credits: string[] | null; severity?: string | null }
 
 const GHSA = /\bGHSA(?:-[0-9a-z]{4}){3}\b/gi
 
@@ -354,34 +355,54 @@ export function autoVersion(lastRelease: string, list: NotesSection[]): string |
   return bump ? nextVersion(lastRelease, bump) : null
 }
 
-/** The alert of a release that fixes a vulnerability of its own (a pull request with an `Advisory:` line). */
+/** The alert of a release that fixes a serious vulnerability of its own. */
 export const SECURITY_ALERT = "> [!IMPORTANT]\n> This release contains important security fixes. Please update as soon as possible."
 
-/** A GitHub alert of the given type around a text with a bold lead: `> [!WARNING]`, `> **Breaking:** …`. */
-function alert(type: string, lead: string, text: string): string {
+/** The severities of an advisory that bring the security notice on their own. */
+export const NOTICE_SEVERITIES = ["high", "critical"]
+
+/** The release labels that add or leave out the security notice whatever the severities say. */
+export const SECURITY_NOTICE_LABEL = "security notice"
+export const NO_SECURITY_NOTICE_LABEL = "no security notice"
+
+/**
+ * Whether a release gets the security notice, and the advisories whose severity is unknown (not
+ * readable, or none set). The label `release: no security notice` on any pull request of the release
+ * (the release preparation pull request, say) leaves it out, `release: security notice` adds it.
+ * Without either, an advisory of the repository with a severity in NOTICE_SEVERITIES brings it. An
+ * advisory of unknown severity never does. Every advisory is still listed in its section.
+ */
+export function securityNotice(prs: PullRequest[], config: Config): { show: boolean; unknown: string[] } {
+  const labels = prs.flatMap((p) => p.labels)
+  const advisories = prs.filter((p) => isChange(p, config)).flatMap((p) => p.advisories ?? [])
+  const unknown = [...new Set(advisories.filter((a) => !a.severity).map((a) => a.id))]
+  if (labels.includes(`${config.releaseLabelPrefix}${NO_SECURITY_NOTICE_LABEL}`)) return { show: false, unknown }
+  if (labels.includes(`${config.releaseLabelPrefix}${SECURITY_NOTICE_LABEL}`)) return { show: true, unknown }
+  return { show: advisories.some((a) => NOTICE_SEVERITIES.includes(a.severity ?? "")), unknown }
+}
+
+/** One note in an alert: its first line with a bold lead (`**Breaking:** …`), the rest as it is. */
+function quoted(lead: string, text: string): string[] {
   const [first, ...rest] = text.split("\n")
-  return [`> [!${type}]`, `> **${lead}:** ${first}`, ...rest.map((l) => (l ? `> ${l}` : ">"))].join("\n")
+  return [`> **${lead}:** ${first}`, ...rest.map((l) => (l ? `> ${l}` : ">"))]
 }
 
 /**
- * The notices at the top of a release, each a GitHub alert: the breaking changes (WARNING), the
- * security alert when a pull request fixes one of the repository's own advisories (IMPORTANT, a
- * dependency update without an advisory of its own does not count), then the other update notes
- * (IMPORTANT).
+ * The notices at the top of a release, at most two GitHub alerts: one `[!WARNING]` with every
+ * breaking change and then every before-updating note, and below it the `[!IMPORTANT]` security
+ * notice when `securityNotice` says so.
  */
 export function notices(prs: PullRequest[], config: Config): string[] {
-  const changes = prs.filter((p) => isChange(p, config))
-  const out: { breaking: boolean; text: string }[] = []
-  for (const pr of changes) {
+  const notes: { breaking: boolean; text: string }[] = []
+  for (const pr of prs.filter((p) => isChange(p, config))) {
     const text = breakingText(pr.body)
-    if (text) out.push({ breaking: pr.labels.includes(breakingLabel(config)), text })
+    if (text) notes.push({ breaking: pr.labels.includes(breakingLabel(config)), text })
   }
-  const security = changes.some((pr) => (pr.advisories ?? []).length > 0 || advisoryIds(pr.body).length > 0)
-  return [
-    ...out.filter((n) => n.breaking).map((n) => alert("WARNING", "Breaking", n.text)),
-    ...(security ? [SECURITY_ALERT] : []),
-    ...out.filter((n) => !n.breaking).map((n) => alert("IMPORTANT", "Before updating", n.text)),
-  ]
+  const ordered = [...notes.filter((n) => n.breaking), ...notes.filter((n) => !n.breaking)]
+  const warning = ordered.length
+    ? ["> [!WARNING]", ...ordered.flatMap((n, i) => [...(i ? [">"] : []), ...quoted(n.breaking ? "Breaking" : "Before updating", n.text)])].join("\n")
+    : null
+  return [...(warning ? [warning] : []), ...(securityNotice(prs, config).show ? [SECURITY_ALERT] : [])]
 }
 
 /**

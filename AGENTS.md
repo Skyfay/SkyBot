@@ -57,12 +57,12 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 ```
 
 - **`## Changelog`** replaces the title in the notes with its bullets, for different wording or several lines. A bullet may bring its own scope.
-- **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release as a `[!WARNING]` alert starting with **Breaking:**.
-- **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears as an `[!IMPORTANT]` alert starting with **Before updating:**.
+- **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release in the yellow `[!WARNING]` alert, starting with **Breaking:**.
+- **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears in the same `[!WARNING]` alert after the breaking changes, starting with **Before updating:**.
 - **`Issue: #N`** names an issue (several: `Issue: #12, #15`). Whoever opened it is named in the notes, and the issue gets a "Released in vX.Y.Z" comment.
   - **Never write `Fixes #N`, `Closes #N`, `Resolves #N`** or another closing keyword at the start of a line. Issues are closed by hand, and the check refuses closing keywords.
 - **`Reported-by: @login`** names someone who reported the problem without opening an issue.
-- **`Advisory: GHSA-…`** links the repository's security advisory and names everyone it credits as reporters. The release then gets the alert "This release contains important security fixes. Please update as soon as possible."
+- **`Advisory: GHSA-…`** links the repository's security advisory and names everyone it credits as reporters. When its severity is High or Critical, the release gets the `[!IMPORTANT]` alert "This release contains important security fixes. Please update as soon as possible." Every advisory is listed in the Security section either way.
 - These lines may stand anywhere in the description. They never end up in the text of a section.
 - The author, commit authors and `Co-authored-by` co-authors are named automatically, the owner too. Bots are named only when one opened the pull request.
 - Reporters are the people who opened the issues, the `Reported-by` logins and the advisory credits. The owner, the maintainers and the authors are never named as reporters.
@@ -94,6 +94,7 @@ After every merge into `dev`, the release bot keeps the pull request `skyfay/rel
 What you may do there:
 
 - Add `release: major`, `release: minor` or `release: patch` to choose another version. Add `release: beta` for a prerelease `X.Y.Z-beta.N`, only where `prerelease` is on.
+- Add `release: security notice` to show the security notice whatever the severities say, or `release: no security notice` to leave it out. Only when the owner asks for it.
 - Add `release: major` only when the owner asks for a major version.
 - Never commit to `skyfay/release-next`, never set the version yourself and never merge it. Merging it is the owner's decision.
 
@@ -113,7 +114,7 @@ Merging the preparation pull request makes the bot open `dev` → `main`.
 The notes are, in this order:
 
 1. The optional intro.
-2. The notices as GitHub alerts: each breaking change (`[!WARNING]`), the security alert when a pull request has an `Advisory:` line (`[!IMPORTANT]`), each before-updating note (`[!IMPORTANT]`).
+2. At most two GitHub alerts: one `[!WARNING]` with every breaking change and then every before-updating note, below it the `[!IMPORTANT]` security notice when an advisory of the release is High or Critical (or the labels above say so).
 3. `## What's Changed`, with one section per label in the order of the table above: Security comes after Bug Fixes.
 4. The Docker section.
 

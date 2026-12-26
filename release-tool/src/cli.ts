@@ -46,6 +46,7 @@ import {
   labelProblem,
   mergedPullRequests,
   notices,
+  securityNotice,
   pullRequestOfMerge,
   releaseIntro,
   releaseTitle,
@@ -151,12 +152,13 @@ function linkedIssues(repo: string, n: number, body: string | null): PullRequest
 const unreadAdvisories: { pr: number; id: string }[] = []
 
 /**
- * The logins GitHub credits on a repository security advisory. A published one is readable with
- * any token, a draft only with a token that may read the repository's security advisories
- * (GH_ADVISORY_TOKEN, for example a GitHub App token, the workflow token of GitHub Actions cannot).
- * Null when it cannot be read.
+ * The logins GitHub credits on a repository security advisory and its severity (`low`, `medium`,
+ * `high`, `critical`, null when none is set). A published advisory is readable with any token, a
+ * draft only with a token that may read the repository's security advisories (GH_ADVISORY_TOKEN,
+ * for example the release bot's token with "Repository security advisories: read", the workflow
+ * token of GitHub Actions cannot). Null when it cannot be read.
  */
-function advisoryCredits(repo: string, id: string): string[] | null {
+function advisoryDetails(repo: string, id: string): { credits: string[]; severity: string | null } | null {
   const token = process.env.GH_ADVISORY_TOKEN || process.env.GH_TOKEN
   try {
     const out = execFileSync("gh", ["api", `repos/${repo}/security-advisories/${id}`], {
@@ -165,9 +167,9 @@ function advisoryCredits(repo: string, id: string): string[] | null {
       stdio: ["ignore", "pipe", "ignore"],
       env: { ...process.env, ...(token ? { GH_TOKEN: token } : {}) },
     })
-    const advisory = JSON.parse(out) as { credits_detailed?: { user?: { login?: string } }[]; credits?: { login?: string }[] }
+    const advisory = JSON.parse(out) as { severity?: string | null; credits_detailed?: { user?: { login?: string } }[]; credits?: { login?: string }[] }
     const logins = [...(advisory.credits_detailed ?? []).map((c) => c.user?.login), ...(advisory.credits ?? []).map((c) => c.login)]
-    return [...new Set(logins.filter((l): l is string => !!l))]
+    return { credits: [...new Set(logins.filter((l): l is string => !!l))], severity: advisory.severity?.toLowerCase() || null }
   } catch {
     return null
   }
@@ -187,9 +189,9 @@ function pullRequest(repo: string, n: number): PullRequest {
     ]),
     issues: linkedIssues(repo, n, pr.body),
     advisories: advisoryIds(pr.body).map((id) => {
-      const credits = advisoryCredits(repo, id)
-      if (credits === null) unreadAdvisories.push({ pr: n, id })
-      return { id, url: advisoryUrl(repo, id), credits }
+      const details = advisoryDetails(repo, id)
+      if (details === null) unreadAdvisories.push({ pr: n, id })
+      return { id, url: advisoryUrl(repo, id), credits: details?.credits ?? null, severity: details?.severity ?? null }
     }),
     headRef: pr.head.ref,
     baseRef: pr.base.ref,
@@ -224,8 +226,13 @@ function notesFor(repo: string, version: string, since: string | null, head: str
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
-    console.log(`::warning::The credits of ${id} (#${pr}) could not be read, so nobody is named for it. Add a \`Reported-by: @login\` line to #${pr}, or give the release a token that may read security advisories (GH_ADVISORY_TOKEN).`)
-    summary(`⚠️ Credits of ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} to name the reporter.`)
+    console.log(`::warning::${id} (#${pr}) could not be read, so nobody is named for it and its severity is unknown. Add a \`Reported-by: @login\` line to #${pr}, or give the release a token that may read security advisories (GH_ADVISORY_TOKEN).`)
+    summary(`⚠️ ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} to name the reporter.`)
+  }
+  const notice = securityNotice(prs, config)
+  for (const id of notice.unknown) {
+    console.log(`::warning::The severity of ${id} is unknown, so it does not bring the security notice. Set the severity of the advisory, or add the label \`${config.releaseLabelPrefix}security notice\` to a pull request of the release.`)
+    summary(`⚠️ Severity of ${id} unknown: no security notice for it. The label \`${config.releaseLabelPrefix}security notice\` forces one.`)
   }
   const list = sections(prs, config, repo.split("/")[0])
   return {
@@ -575,7 +582,7 @@ async function botCheck(dryRun: boolean): Promise<void> {
   const optional = missingPermissions(installation.permissions, OPTIONAL_PERMISSIONS)
   summary(`App ${installation.app_slug} is installed on ${repo} (${installation.repository_selection} repositories) with ${Object.entries(installation.permissions).map(([k, v]) => `${k}: ${v}`).join(", ")}.`)
   const fix = "Change them in the app's settings (Permissions & events), then accept the new permissions in the installation."
-  if (optional.length) console.log(`::warning::The app ${installation.app_slug} lacks ${optional.join(", ")}: the credits of draft security advisories cannot be read. ${fix}`)
+  if (optional.length) console.log(`::warning::The app ${installation.app_slug} lacks ${optional.join(", ")}: the credits and the severity of draft security advisories cannot be read, so they bring no security notice. ${fix}`)
   if (missing.length) {
     // A dry run goes on, to show what the bot would do.
     console.log(`::${dryRun ? "warning" : "error"}::The app ${installation.app_slug} lacks permissions: ${missing.join(", ")}. ${fix}`)
