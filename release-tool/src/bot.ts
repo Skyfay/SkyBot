@@ -91,6 +91,23 @@ export function shortReferences(text: string, repo: string): string {
 }
 
 export const PREPARE_MARKER = "<!-- skybot:release-prepare -->"
+export const RELEASE_PREVIEW_MARKER = "<!-- skybot:release-preview -->"
+
+/**
+ * The one comment of the bot on the release pull request: the notes the release will get, with
+ * the intro from the description, names and numbers short like in the preparation pull request.
+ */
+export function releasePreviewComment(title: string, notes: string, repo: string): string {
+  return [
+    RELEASE_PREVIEW_MARKER,
+    `# Preview of ${title}`,
+    "",
+    "The release bot updates this comment after every merge into `dev`. Text written in the description of this pull request goes on top of the notes.",
+    "",
+    shortReferences(quietMentions(notes), repo).trim(),
+    "",
+  ].join("\n")
+}
 export const MANUAL_MARKER = "<!-- skybot:release-prepare-manual"
 export const RELEASED_MARKER = "<!-- skybot:released"
 

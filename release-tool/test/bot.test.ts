@@ -9,6 +9,8 @@ import {
   plan,
   prepareBody,
   quietMentions,
+  releasePreviewComment,
+  RELEASE_PREVIEW_MARKER,
   shortReferences,
   releasedComment,
   releasePullTitle,
@@ -91,6 +93,11 @@ describe("plan", () => {
 describe("texts", () => {
   it("titles the release pull request Release and explains the optional description", () => {
     expect(releasePullTitle("5.2.0")).toBe("Release v5.2.0")
+    const preview = releasePreviewComment("v5.2.0", "An intro by @someone.\n\n## What's Changed\n\n- Pairing by @someone in #3\n", "Skyfay/DBackup")
+    expect(preview.startsWith(RELEASE_PREVIEW_MARKER)).toBe(true)
+    expect(preview).toContain("# Preview of v5.2.0")
+    expect(preview).toContain("An intro by `@someone`.")
+    expect(preview).toContain("- Pairing by `@someone` in [`#3`](https://github.com/Skyfay/DBackup/issues/3)")
     expect(releasePullTitle("v1.0.0-beta.2")).toBe("Release v1.0.0-beta.2")
     expect(RELEASE_PULL_HINT).toMatch(/^<!--[\s\S]*top of the release notes[\s\S]*-->\n$/)
   })

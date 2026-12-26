@@ -32,6 +32,8 @@ import {
   RELEASED_MARKER,
   RELEASE_PULL_HINT,
   releasePullTitle,
+  releasePreviewComment,
+  RELEASE_PREVIEW_MARKER,
   type Override,
 } from "./bot.ts"
 import { labelOf, loadConfig, type Config } from "./config.ts"
@@ -402,6 +404,19 @@ function comment(repo: string, issue: number, body: string): void {
   gh([`repos/${repo}/issues/${issue}/comments`, "-X", "POST"], { body })
 }
 
+/** Writes the comment with `marker` on an issue or pull request: updates it when it is there, posts it once otherwise. */
+function upsertComment(repo: string, issue: number, marker: string, body: string): "created" | "updated" | "unchanged" {
+  const comments = gh<{ id: number; body: string | null }[][]>(["--paginate", "--slurp", `repos/${repo}/issues/${issue}/comments?per_page=100`]).flat()
+  const mine = comments.find((c) => (c.body ?? "").includes(marker))
+  if (!mine) {
+    comment(repo, issue, body)
+    return "created"
+  }
+  if (mine.body === body) return "unchanged"
+  gh([`repos/${repo}/issues/comments/${mine.id}`, "-X", "PATCH"], { body })
+  return "updated"
+}
+
 /** The git identity of the bot, from its slug (BOT_SLUG): commits then show the app as author. */
 function botIdentity(): { name: string; email: string } {
   const slug = process.env.BOT_SLUG
@@ -519,15 +534,31 @@ function releasePr(dryRun: boolean): void {
 function openReleasePull(repo: string, version: string, all: string[], dryRun: boolean): void {
   const open = openPulls(repo, config.devBranch, config.releaseBranch)[0]
   const title = releasePullTitle(version)
-  if (open && open.title === title) return summary(`The release pull request is open: ${open.html_url}`)
   if (open) {
-    if (dryRun) return summary(`Would retitle the release pull request ${open.html_url} from "${open.title}" to "${title}".`)
-    gh([`repos/${repo}/pulls/${open.number}`, "-X", "PATCH"], { title })
-    return summary(`Retitled the release pull request ${open.html_url}: ${title}`)
+    if (open.title === title) summary(`The release pull request is open: ${open.html_url}`)
+    else if (dryRun) summary(`Would retitle the release pull request ${open.html_url} from "${open.title}" to "${title}".`)
+    else {
+      gh([`repos/${repo}/pulls/${open.number}`, "-X", "PATCH"], { title })
+      summary(`Retitled the release pull request ${open.html_url}: ${title}`)
+    }
+    return previewOnReleasePull(repo, version, all, open, dryRun)
   }
   if (dryRun) return summary(`Would open the release pull request ${config.devBranch} → ${config.releaseBranch} for ${version}: ${title}`)
   const created = gh<OpenPull>([`repos/${repo}/pulls`, "-X", "POST"], { title, body: RELEASE_PULL_HINT, head: config.devBranch, base: config.releaseBranch })
   summary(`Opened the release pull request ${created.html_url}: ${title}`)
+  previewOnReleasePull(repo, version, all, created, dryRun)
+}
+
+/**
+ * The notes the release will get, as one comment of the bot on the release pull request, updated
+ * on every run. The description of the pull request stays free for the intro, which the preview shows on top.
+ */
+function previewOnReleasePull(repo: string, version: string, all: string[], pull: OpenPull, dryRun: boolean): void {
+  const notes = notesFor(repo, version, previousTag(all, version), "HEAD", releaseIntro(pull.body))
+  const body = releasePreviewComment(notes.title, notes.body, repo)
+  if (dryRun) return summary(`Would write the preview of ${notes.title} as a comment on ${pull.html_url}.`)
+  const done = upsertComment(repo, pull.number, RELEASE_PREVIEW_MARKER, body)
+  summary(`Preview comment on ${pull.html_url}: ${done}.`)
 }
 
 /**
