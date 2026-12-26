@@ -71,12 +71,29 @@ export function quietMentions(text: string): string {
   return text.replace(/(^|[^\w`/])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?)/g, "$1`@$2`")
 }
 
+/**
+ * Pull request numbers in a preview as short links (`#241` in a code span). GitHub shows a bare
+ * number in a list of a pull request description with the whole title and state of that pull
+ * request, which makes the preview hard to read. The release itself keeps the bare numbers.
+ */
+export function shortReferences(text: string, repo: string): string {
+  return text
+    .split("\n")
+    .map((line) =>
+      line
+        .split("`")
+        .map((part, i) => (i % 2 ? part : part.replace(/(^|[\s(])#(\d+)\b/g, `$1[\`#$2\`](https://github.com/${repo}/issues/$2)`)))
+        .join("`"),
+    )
+    .join("\n")
+}
+
 export const PREPARE_MARKER = "<!-- skybot:release-prepare -->"
 export const MANUAL_MARKER = "<!-- skybot:release-prepare-manual"
 export const RELEASED_MARKER = "<!-- skybot:released"
 
 /** The description of the preparation pull request: what merging does, how to steer it, the notes. */
-export function prepareBody(version: string, title: string, notes: string, config: Config): string {
+export function prepareBody(version: string, title: string, notes: string, config: Config, repo: string): string {
   const p = config.releaseLabelPrefix
   return [
     PREPARE_MARKER,
@@ -84,11 +101,12 @@ export function prepareBody(version: string, title: string, notes: string, confi
     "",
     `- **Merging it** opens the release pull request \`${config.devBranch}\` → \`${config.releaseBranch}\`, merging that one publishes the release.`,
     `- **Another version:** add \`${p}major\`, \`${p}minor\` or \`${p}patch\` to this pull request${config.prerelease ? `, or \`${p}beta\` for a prerelease` : ""}.`,
+    `- **Security notice:** \`${p}security notice\` shows it on top of the release, \`${p}no security notice\` leaves it out. Without either, an advisory with the severity High or Critical brings it.`,
     "- **The release** is named `vX.Y.Z`. Text written in the description of the release pull request into main (optional) goes on top of its notes.",
     "",
     `# Preview of ${title}`,
     "",
-    quietMentions(notes).trim(),
+    shortReferences(quietMentions(notes), repo).trim(),
     "",
   ].join("\n")
 }
@@ -115,9 +133,15 @@ export const APP_PERMISSIONS: Record<string, "read" | "write"> = {
   metadata: "read",
 }
 
-/** Permissions the bot works without, at a loss: the credits and the severity of draft advisories. */
+/** Permissions the bot works without, at a loss, and what is lost without each. */
 export const OPTIONAL_PERMISSIONS: Record<string, "read" | "write"> = {
   repository_advisories: "read",
+  actions: "write",
+}
+
+export const OPTIONAL_LOSS: Record<string, string> = {
+  repository_advisories: "the credits and the severity of draft security advisories cannot be read, so they bring no security notice",
+  actions: "Skyfay Workflows cannot run this bot again after moving v1, so the preparation pull request keeps the notes of the old tool until the next merge into dev",
 }
 
 export function missingPermissions(has: Record<string, string>, needed = APP_PERMISSIONS): string[] {

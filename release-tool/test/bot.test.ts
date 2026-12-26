@@ -9,6 +9,7 @@ import {
   plan,
   prepareBody,
   quietMentions,
+  shortReferences,
   releasedComment,
   RELEASE_PULL_TITLE,
   RELEASE_PULL_HINT,
@@ -95,14 +96,18 @@ describe("texts", () => {
   it("keeps mentions quiet in previews", () => {
     expect(quietMentions("Add it by @MicLieg and @dependabot[bot] in #1 reported by @x")).toBe("Add it by `@MicLieg` and `@dependabot[bot]` in #1 reported by `@x`")
     expect(quietMentions("mail me at a@b.ch, see `@kept`")).toBe("mail me at a@b.ch, see `@kept`")
+    expect(shortReferences("- Fix it by `@a` in #12 ([GHSA-x](u))\n### ✨ Features\n`#4` and (#5)", "Skyfay/SkyLearn")).toBe(
+      "- Fix it by `@a` in [`#12`](https://github.com/Skyfay/SkyLearn/issues/12) ([GHSA-x](u))\n### ✨ Features\n`#4` and ([`#5`](https://github.com/Skyfay/SkyLearn/issues/5))",
+    )
   })
   it("writes the preparation pull request with the notes", () => {
-    const body = prepareBody("1.2.0", "v1.2.0", "## Pairing\n\n### ✨ Features\n\n- Pairing by @someone in #3\n", config)
+    const body = prepareBody("1.2.0", "v1.2.0", "## Pairing\n\n### ✨ Features\n\n- Pairing by @someone in #3\n", config, "Skyfay/SkyLearn")
     expect(body).toContain("**1.2.0**")
     expect(body).toContain("`release: major`")
     expect(body).toContain("`release: beta`")
     expect(body).toContain("# Preview of v1.2.0\n\n## Pairing\n")
-    expect(body).toContain("by `@someone` in #3")
+    expect(body).toContain("by `@someone` in [`#3`](https://github.com/Skyfay/SkyLearn/issues/3)")
+    expect(body).toContain("`release: security notice`")
   })
   it("marks its comments", () => {
     expect(releasedComment("v1.2.0", "https://x/v1.2.0")).toBe("<!-- skybot:released v1.2.0 -->\nReleased in [v1.2.0](https://x/v1.2.0).")
@@ -115,6 +120,6 @@ describe("missingPermissions", () => {
     const full = { contents: "write", pull_requests: "write", issues: "write", workflows: "write", metadata: "read" }
     expect(missingPermissions(full)).toEqual([])
     expect(missingPermissions({ ...full, issues: "read", workflows: undefined as unknown as string })).toEqual(["issues: write (has read)", "workflows: write"])
-    expect(missingPermissions(full, OPTIONAL_PERMISSIONS)).toEqual(["repository_advisories: read"])
+    expect(missingPermissions(full, OPTIONAL_PERMISSIONS)).toEqual(["repository_advisories: read", "actions: write"])
   })
 })

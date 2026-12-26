@@ -1,0 +1,7 @@
+# The repositories whose release bot runs again after v1 moves, so their release preparation pull
+# requests show the notes of the new tool. One `owner/name` per line, lines starting with # are left out.
+Skyfay/DBackup
+Skyfay/SkySend
+Skyfay/SkyLearn
+Skyfay/SkyChess
+Skyfay/SkyPing

@@ -23,6 +23,7 @@ import {
   missingPermissions,
   nextReleaseVersion,
   OPTIONAL_PERMISSIONS,
+  OPTIONAL_LOSS,
   overrideOf,
   plan,
   prepareBody,
@@ -476,7 +477,7 @@ function releasePr(dryRun: boolean): void {
 
   const notes = notesFor(repo, version, previousTag(all, version), "HEAD", null)
   const title = config.scopes.length || config.internalScopes.some((s) => s.id === "release") ? `release: Prepare v${version}` : `Prepare v${version}`
-  const body = prepareBody(version, notes.title, notes.body, config)
+  const body = prepareBody(version, notes.title, notes.body, config, repo)
 
   // The branch is one commit of the bot on top of dev, rebuilt when dev moved or the version changed.
   const current = branchSha && run("git", ["rev-list", "--count", `origin/${dev}..origin/${branch}`]) === "1" && run("git", ["rev-parse", `origin/${branch}^`]) === devSha
@@ -582,7 +583,7 @@ async function botCheck(dryRun: boolean): Promise<void> {
   const optional = missingPermissions(installation.permissions, OPTIONAL_PERMISSIONS)
   summary(`App ${installation.app_slug} is installed on ${repo} (${installation.repository_selection} repositories) with ${Object.entries(installation.permissions).map(([k, v]) => `${k}: ${v}`).join(", ")}.`)
   const fix = "Change them in the app's settings (Permissions & events), then accept the new permissions in the installation."
-  if (optional.length) console.log(`::warning::The app ${installation.app_slug} lacks ${optional.join(", ")}: the credits and the severity of draft security advisories cannot be read, so they bring no security notice. ${fix}`)
+  for (const lack of optional) console.log(`::warning::The app ${installation.app_slug} lacks ${lack}: ${OPTIONAL_LOSS[lack.split(":")[0]]}. ${fix}`)
   if (missing.length) {
     // A dry run goes on, to show what the bot would do.
     console.log(`::${dryRun ? "warning" : "error"}::The app ${installation.app_slug} lacks permissions: ${missing.join(", ")}. ${fix}`)
