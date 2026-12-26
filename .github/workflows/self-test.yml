@@ -58,6 +58,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Point v1 at the tested commit
+        id: move
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -73,3 +74,55 @@ jobs:
           fi
           gh api -X PATCH "repos/$REPO/git/refs/tags/v1" -f sha="$SHA" -F force=true --jq '"v1 → " + .object.sha'
           echo "v1 now points at \`$SHA\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+    outputs:
+      moved: ${{ steps.move.outputs.moved }}
+
+  rerun-bots:
+    name: Run the release bots
+    # The release bots of the repositories ran with the old v1 when their own merges came first, so
+    # their preparation pull requests are brought up to date with the new tool. Needs the release
+    # bot's app with "Actions: write" and RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY here.
+    needs: move-v1
+    if: needs.move-v1.outputs.moved == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/release-bot-repositories.txt
+          sparse-checkout-cone-mode: false
+      - name: Read the repositories
+        id: repos
+        run: |
+          names=$(grep -v '^\s*#' .github/release-bot-repositories.txt | grep -v '^\s*$' | sed 's|^Skyfay/||' | paste -sd, -)
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          if [ -z "${{ vars.RELEASE_BOT_CLIENT_ID }}" ]; then
+            echo "::warning::RELEASE_BOT_CLIENT_ID is not set in this repository, so the release bots are not run again."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Get a token of the release bot
+        if: steps.repos.outputs.skip != 'true'
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          owner: Skyfay
+          repositories: ${{ steps.repos.outputs.names }}
+          permission-actions: write
+      - name: Start the release bot of each repository
+        if: steps.repos.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          # A repository that fails only warns, the others still get their run.
+          for repo in $(grep -v '^\s*#' .github/release-bot-repositories.txt | grep -v '^\s*$'); do
+            if gh workflow run release-bot.yml -R "$repo" --ref dev -f dry-run=false; then
+              echo "- Started the release bot of \`$repo\`." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::The release bot of $repo could not be started."
+              echo "- ⚠️ The release bot of \`$repo\` could not be started." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
