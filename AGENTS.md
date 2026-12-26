@@ -35,7 +35,7 @@ A repository may add labels of its own (`extraCategories` in `.github/release.js
 - In a repository without scopes, the title is the text alone.
 - No semicolon (`;`) in a title, a description, release notes or documentation. Use a comma or split the sentence.
 
-The check (`Changelog / Label and title`) fails until the label and the title are right.
+The check (`Changelog / Label and title`) fails until the label and the title are right. On a pull request of a contributor, the bot also writes one comment that says what is missing and updates it until all is set. Contributors cannot set labels, the owner adds it.
 
 ### The description
 
@@ -59,7 +59,7 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 - **`## Changelog`** replaces the title in the notes with its bullets, for different wording or several lines. A bullet may bring its own scope.
 - **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release in the yellow `[!WARNING]` alert, starting with **Breaking:**.
 - **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears in the same `[!WARNING]` alert after the breaking changes, starting with **Before updating:**.
-- **`Issue: #N`** names an issue (several: `Issue: #12, #15`). Whoever opened it is named in the notes, and the issue gets a "Released in vX.Y.Z" comment.
+- **`Issue: #N`** names an issue (several: `Issue: #12, #15`). Whoever opened it is named in the notes. Once the pull request is merged into `dev`, the issue gets the label `status: next release`, and the release takes it off again and comments "Released in vX.Y.Z". The bot never closes the issue, the owner does.
   - **Never write `Fixes #N`, `Closes #N`, `Resolves #N`** or another closing keyword at the start of a line. Issues are closed by hand, and the check refuses closing keywords.
 - **`Reported-by: @login`** names someone who reported the problem without opening an issue.
 - **`Advisory: GHSA-…`** links the repository's security advisory and names everyone it credits as reporters. When its severity is High or Critical, the release gets the `[!IMPORTANT]` alert "This release contains important security fixes. Please update as soon as possible." Every advisory is listed in the Security section either way.

@@ -3,6 +3,7 @@
 // act on them are in cli.ts (`release-pr`, `comment-release`, `bot-check`).
 
 import type { Bump, Config } from "./config.ts"
+import { isBot, sectionOf, titleProblem, type PullRequest } from "./notes.ts"
 import { compareVersions, highestTag, isPrerelease, nextPrerelease, nextVersion } from "./version.ts"
 
 /** What the `release: …` labels on the release preparation pull request ask for. */
@@ -165,6 +166,71 @@ export function advisoryReminder(tag: string, owner: string, advisories: { id: s
 /** The comment on a pull request or issue that shipped in a release. */
 export function releasedComment(tag: string, url: string): string {
   return `${RELEASED_MARKER} ${tag} -->\nReleased in [${tag}](${url}).`
+}
+
+/**
+ * The issues a release brings: those of the `Issue:` lines of its pull requests, without the
+ * release pull requests (preparation, dev → main) and the pull requests of bots.
+ */
+export function issuesOf(prs: Pick<PullRequest, "issues" | "author" | "headRef" | "baseRef">[], config: Config): number[] {
+  const own = prs.filter((pr) => pr.headRef !== config.releasePrepareBranch && pr.headRef !== config.devBranch && pr.baseRef !== config.releaseBranch && !isBot(pr.author))
+  return [...new Set(own.flatMap((pr) => pr.issues.map((i) => i.number)))].sort((a, b) => a - b)
+}
+
+/**
+ * The released issues that lose the next-release label: all of them except those a pull request
+ * merged into dev after the release names again, which wait for the next release.
+ */
+export function issuesToUnlabel(released: number[], stillWaiting: number[]): number[] {
+  return released.filter((n) => !stillWaiting.includes(n))
+}
+
+export const GUIDE_MARKER = "<!-- skybot:pr-guide -->"
+
+/** Association of an author GitHub gives with the repository's own people. */
+const OWN_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"]
+
+/** Whether a pull request gets the guide comment: only one of a contributor, never of the owner, a maintainer, a collaborator or a bot. */
+export function needsGuide(author: string, association: string, owner: string, config: Config): boolean {
+  if (isBot(author) || OWN_ASSOCIATIONS.includes(association.toUpperCase())) return false
+  return ![owner, ...config.maintainers].some((m) => m.toLowerCase() === author.toLowerCase())
+}
+
+/**
+ * What a contributor's pull request lacks for the release notes. Contributors cannot set labels, so
+ * the title is checked as if the label allowed an internal scope when it names one.
+ */
+export function guideProblems(pr: Pick<PullRequest, "title" | "labels" | "author">, config: Config): { title: string | null; label: boolean } {
+  const label = sectionOf(pr, config) === "unlabeled"
+  const internal = label && config.internalScopes.some((s) => s.id === /^([a-z][a-z0-9-]*):/.exec(pr.title.trim())?.[1])
+  const labels = internal ? [...pr.labels, `${config.labelPrefix}${config.hidden[0]?.id ?? "internal"}`] : pr.labels
+  return { title: titleProblem({ ...pr, labels }, config), label }
+}
+
+const COUNT = ["", "One small thing is", "Two small things are"]
+
+/**
+ * The one comment of the bot on a contributor's pull request: what is missing for the release notes,
+ * or, once nothing is, that all is set. Null when there is nothing to say: everything was right from
+ * the start (no comment yet). `scopes` links to where the scopes are listed.
+ */
+export function guideComment(
+  author: string,
+  owner: string,
+  problems: { title: string | null; label: boolean },
+  hasComment: boolean,
+  config: Config,
+  scopes: { name: string; url: string },
+): string | null {
+  const lines: string[] = []
+  if (problems.title) {
+    const example = config.titleExample ? `, for example \`${config.titleExample}\`` : ""
+    const form = config.scopes.length ? `as \`scope: What changed\`${example}. All scopes are in the [${scopes.name}](${scopes.url})` : `as what changed, starting with a capital letter${example}`
+    lines.push(`- **Title:** It becomes a line in the release notes, so please write it ${form}. The check says: ${problems.title}`)
+  }
+  if (problems.label) lines.push(`- **Label:** Nothing to do for you. @${owner} will add the \`${config.labelPrefix}…\` label.`)
+  if (!lines.length) return hasComment ? `${GUIDE_MARKER}\nTitle and label are all set. Thanks, @${author}!\n` : null
+  return [GUIDE_MARKER, `Thanks for the pull request, @${author}! ${COUNT[lines.length]} missing:`, "", ...lines, ""].join("\n")
 }
 
 /** The permissions the app needs, and what it has short of them. */

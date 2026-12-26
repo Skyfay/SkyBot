@@ -9,6 +9,7 @@
 //   node release-tool/src/cli.ts comment-release --tag vX.Y.Z [--dry-run]
 //   node release-tool/src/cli.ts remind-advisories --tag vX.Y.Z [--dry-run]
 //   node release-tool/src/cli.ts bot-check [--dry-run]
+//   node release-tool/src/cli.ts pr-guide [--dry-run]
 //
 // prepare runs locally with a logged-in GitHub CLI, the rest in GitHub Actions (the reusable
 // workflows of this repository). See README.md.
@@ -32,6 +33,12 @@ import {
   releasedComment,
   advisoryReminder,
   ADVISORY_REMINDER_MARKER,
+  GUIDE_MARKER,
+  guideComment,
+  guideProblems,
+  issuesOf,
+  issuesToUnlabel,
+  needsGuide,
   RELEASED_MARKER,
   RELEASE_PULL_HINT,
   releasePullTitle,
@@ -181,9 +188,13 @@ function advisoryDetails(repo: string, id: string): { credits: string[]; severit
   }
 }
 
+const pullRequests = new Map<number, PullRequest>()
+
 function pullRequest(repo: string, n: number): PullRequest {
+  const known = pullRequests.get(n)
+  if (known) return known
   const pr = gh<ApiPull>([`repos/${repo}/pulls/${n}`])
-  return {
+  const result: PullRequest = {
     number: pr.number,
     title: pr.title,
     body: pr.body,
@@ -202,6 +213,8 @@ function pullRequest(repo: string, n: number): PullRequest {
     headRef: pr.head.ref,
     baseRef: pr.base.ref,
   }
+  pullRequests.set(n, result)
+  return result
 }
 
 function tags(): string[] {
@@ -462,6 +475,7 @@ function releasePr(dryRun: boolean): void {
   const todo = plan(devVersion, all, next)
   summary(`${dev} is at ${devVersion}${isPending(devVersion, all) ? " (not released yet)" : ""}, last tag ${highestTag(all) ?? "none"}, next release ${next ?? "none"}${override.bump || override.beta ? ` (labels: ${[override.bump, override.beta ? "beta" : null].filter(Boolean).join(", ")})` : ""}.`)
 
+  markWaitingIssues(repo, highestTag(all), dryRun)
   if (todo.releasePr) openReleasePull(repo, devVersion, all, dryRun)
 
   // Commits of someone else on the branch: leave it alone.
@@ -530,6 +544,34 @@ function releasePr(dryRun: boolean): void {
   }
 }
 
+/** The labels of an issue, null when it cannot be read. */
+function issueLabels(repo: string, n: number): string[] | null {
+  try {
+    return gh<{ labels: { name: string }[] }>([`repos/${repo}/issues/${n}`]).labels.map((l) => l.name)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Gives the issues of the `Issue:` lines of the pull requests merged into dev since the last tag the
+ * next-release label (`status: next release`), so an issue shows that its fix waits for the next
+ * release. Never closes an issue and writes no comment. A failure only warns.
+ */
+function markWaitingIssues(repo: string, last: string | null, dryRun: boolean): void {
+  const label = config.nextReleaseLabel?.name
+  if (!label) return
+  try {
+    const issues = issuesOf(pullRequestsIn(repo, last ? `${last}..HEAD` : "HEAD"), config)
+    const missing = issues.filter((n) => !(issueLabels(repo, n) ?? [label]).includes(label))
+    if (!missing.length) return summary(issues.length ? `The issues waiting for the next release have the label \`${label}\`: ${issues.map((n) => `#${n}`).join(", ")}.` : "No issue waits for the next release.")
+    if (!dryRun) for (const n of missing) gh([`repos/${repo}/issues/${n}/labels`, "-X", "POST"], { labels: [label] })
+    summary(`${dryRun ? "Would label" : "Labelled"} ${missing.map((n) => `#${n}`).join(", ")} \`${label}\`.`)
+  } catch (error) {
+    console.log(`::warning::The issues waiting for the next release could not be labelled: ${(error as Error).message.split("\n")[0]}`)
+  }
+}
+
 /**
  * Opens the release pull request dev → main titled `Release vX.Y.Z` for the version on dev, or
  * brings the title of the open one in step when the version changed. The edit runs its title check again.
@@ -579,12 +621,16 @@ function commentRelease(tag: string, dryRun: boolean): void {
   const numbers = mergedPullRequests(run("git", ["log", "--merges", "--format=%s", since ? `${since}..${tag}` : tag]).split("\n"))
   const url = `https://github.com/${repo}/releases/tag/${tag}`
   const targets = new Set<number>()
+  const issues = new Set<number>()
   for (const n of numbers) {
     const pr = gh<ApiPull>([`repos/${repo}/pulls/${n}`])
     if (pr.head.ref === config.releasePrepareBranch || pr.head.ref === config.devBranch || pr.base.ref === config.releaseBranch) continue
     if (isBot(authorOf(pr.user))) continue
     targets.add(n)
-    for (const issue of linkedIssues(repo, n, pr.body)) targets.add(issue.number)
+    for (const issue of linkedIssues(repo, n, pr.body)) {
+      targets.add(issue.number)
+      issues.add(issue.number)
+    }
   }
   const marker = `${RELEASED_MARKER} ${tag} -->`
   let written = 0
@@ -594,6 +640,31 @@ function commentRelease(tag: string, dryRun: boolean): void {
     written++
   }
   summary(`${dryRun ? "Would comment" : "Commented"} "Released in ${tag}" on ${written} of ${targets.size} pull requests and issues${since ? ` since ${since}` : ""}.`)
+  unmarkReleasedIssues(repo, tag, [...issues], dryRun)
+}
+
+/**
+ * After a release: takes the next-release label off its issues, unless a pull request merged into
+ * dev after the release names the issue again (then it waits for the next release). The "Released
+ * in" comment stays, the issue stays open. A failure only warns.
+ */
+function unmarkReleasedIssues(repo: string, tag: string, released: number[], dryRun: boolean): void {
+  const label = config.nextReleaseLabel?.name
+  if (!label || !released.length) return
+  try {
+    run("git", ["fetch", "--quiet", "origin", `+refs/heads/${config.devBranch}:refs/remotes/origin/${config.devBranch}`])
+    const later = mergedPullRequests(run("git", ["log", "--merges", "--format=%s", `${tag}..origin/${config.devBranch}`]).split("\n"))
+    const waiting = later.flatMap((n) => {
+      const pr = gh<ApiPull>([`repos/${repo}/pulls/${n}`])
+      return pr.base.ref === config.releaseBranch ? [] : issueNumbers(pr.body)
+    })
+    const done = issuesToUnlabel(released, waiting).filter((n) => (issueLabels(repo, n) ?? []).includes(label))
+    if (!dryRun) for (const n of done) gh([`repos/${repo}/issues/${n}/labels/${encodeURIComponent(label)}`, "-X", "DELETE"])
+    const kept = released.filter((n) => waiting.includes(n))
+    summary(`${dryRun ? "Would take" : "Took"} \`${label}\` off ${done.length ? done.map((n) => `#${n}`).join(", ") : "no issue"}${kept.length ? `, ${kept.map((n) => `#${n}`).join(", ")} keep${kept.length > 1 ? "" : "s"} it for a pull request merged after ${tag}` : ""}.`)
+  } catch (error) {
+    console.log(`::warning::The label \`${label}\` could not be taken off the released issues: ${(error as Error).message.split("\n")[0]}`)
+  }
 }
 
 /**
@@ -645,6 +716,48 @@ function labels(): void {
     run("gh", ["label", "create", name, "--repo", repo, "--color", l.color, "--description", l.description, "--force"])
     console.log(`label ${name}`)
   }
+  if (config.nextReleaseLabel) {
+    const l = config.nextReleaseLabel
+    run("gh", ["label", "create", l.name, "--repo", repo, "--color", l.color, "--description", l.description, "--force"])
+    console.log(`label ${l.name}`)
+  }
+}
+
+/**
+ * On a pull request of a contributor (pull_request_target): one comment of the bot that says what
+ * the pull request lacks for the release notes, updated in place, and that all is set once nothing
+ * is missing. Reads the pull request through the API and the repository's configuration from the
+ * checkout of the base branch: the code of the pull request is never checked out or run.
+ */
+function prGuide(dryRun: boolean): void {
+  const repo = repository()
+  const owner = repo.split("/")[0]
+  const { pull_request: payload } = event<{ pull_request: { number: number } }>()
+  const pr = gh<ApiPull & { author_association: string; state: string }>([`repos/${repo}/pulls/${payload.number}`])
+  const author = authorOf(pr.user)
+  if (!needsGuide(author, pr.author_association, owner, config)) return summary(`#${pr.number} is by ${author} (${pr.author_association.toLowerCase()}), no guide.`)
+  if (pr.state !== "open") return summary(`#${pr.number} is ${pr.state}, no guide.`)
+  const problems = guideProblems({ title: pr.title, labels: pr.labels.map((l) => l.name), author }, config)
+  const comments = gh<{ id: number; body: string | null }[][]>(["--paginate", "--slurp", `repos/${repo}/issues/${pr.number}/comments?per_page=100`]).flat()
+  const mine = comments.find((c) => (c.body ?? "").includes(GUIDE_MARKER))
+  const body = guideComment(author, owner, problems, !!mine, config, scopesLink(repo))
+  if (!body) return summary(`#${pr.number} by ${author}: title and label are fine, no comment needed.`)
+  if (mine?.body === body) return summary(`#${pr.number} by ${author}: the guide comment is up to date.`)
+  if (dryRun) return summary(`Would ${mine ? "update" : "write"} the guide comment on #${pr.number}:\n\n${body}`)
+  if (mine) gh([`repos/${repo}/issues/comments/${mine.id}`, "-X", "PATCH"], { body })
+  else comment(repo, pr.number, body)
+  summary(`${mine ? "Updated" : "Wrote"} the guide comment on #${pr.number} by ${author}.`)
+}
+
+/** Where a contributor finds the scopes: the "Pull request titles" section of the contributing guide, or the configuration. */
+function scopesLink(repo: string): { name: string; url: string } {
+  for (const file of ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md"]) {
+    const full = path.join(root, file)
+    if (!fs.existsSync(full)) continue
+    const anchor = /^#+\s+Pull request titles\s*$/im.test(fs.readFileSync(full, "utf8")) ? "#pull-request-titles" : ""
+    return { name: "contributing guide", url: `https://github.com/${repo}/blob/HEAD/${file}${anchor}` }
+  }
+  return { name: "release configuration", url: `https://github.com/${repo}/blob/HEAD/.github/release.json` }
 }
 
 /**
@@ -706,7 +819,8 @@ else if (command === "release-pr") releasePr(process.argv.includes("--dry-run"))
 else if (command === "comment-release") commentRelease(option("--tag") ?? fail("comment-release needs --tag vX.Y.Z"), process.argv.includes("--dry-run"))
 else if (command === "remind-advisories") remindAdvisories(option("--tag") ?? fail("remind-advisories needs --tag vX.Y.Z"), process.argv.includes("--dry-run"))
 else if (command === "bot-check") await botCheck(process.argv.includes("--dry-run"))
+else if (command === "pr-guide") prGuide(process.argv.includes("--dry-run"))
 else {
-  console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels | release-pr [--dry-run] | comment-release --tag vX.Y.Z [--dry-run] | remind-advisories --tag vX.Y.Z [--dry-run] | bot-check")
+  console.error("usage: cli.ts prepare [auto|patch|minor|major|x.y.z] [--beta] [--write] | release-info [--dry-run] [--tag vX.Y.Z] [--out dir] | check-pr | labels | release-pr [--dry-run] | comment-release --tag vX.Y.Z [--dry-run] | remind-advisories --tag vX.Y.Z [--dry-run] | bot-check | pr-guide [--dry-run]")
   process.exit(2)
 }

@@ -1,0 +1,91 @@
+# Reusable: the guide for contributors. On a pull request of someone who is not the owner, a
+# maintainer, a collaborator or a bot, the release bot writes one comment that says what is missing
+# for the release notes: a title in the form `scope: What changed`, and the changelog label, which
+# the owner adds. The comment is updated in place and says that all is set once nothing is missing.
+# A pull request that is right from the start gets no comment. See README.md.
+#
+# Pull requests from forks get no secrets with `pull_request`, so the caller runs on
+# `pull_request_target`. That event runs with the secrets of the repository, so this workflow never
+# checks out or runs the code of the pull request: it reads the pull request through the API and
+# the configuration from the default branch. GitHub runs `pull_request_target` workflows from the
+# default branch, so a caller works once it is on main.
+#
+#   on:
+#     pull_request_target:
+#       types: [opened, reopened, edited, labeled, unlabeled]
+#   permissions:
+#     contents: read
+#   jobs:
+#     guide:
+#       name: Contributor guide
+#       uses: Skyfay/Workflows/.github/workflows/pr-guide.yml@v1
+#       with:
+#         client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+#       secrets:
+#         app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+name: Contributor guide
+
+on:
+  workflow_call:
+    inputs:
+      client-id:
+        description: The client ID of the GitHub App of the release bot (repository variable RELEASE_BOT_CLIENT_ID).
+        type: string
+        required: true
+      dry-run:
+        description: Print the comment instead of writing it.
+        type: boolean
+        default: false
+      tool-ref:
+        description: The ref of Skyfay/Workflows whose tool runs, keep it equal to the ref in `uses:`.
+        type: string
+        default: v1
+    secrets:
+      app-private-key:
+        description: The private key of the GitHub App (secret RELEASE_BOT_PRIVATE_KEY).
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  guide:
+    name: Comment for contributors
+    # The tool checks the author again, this only saves runs for the owner, collaborators and bots.
+    if: github.event.pull_request.user.type != 'Bot' && !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    # The newest event wins: every run reads the pull request again.
+    concurrency:
+      group: pr-guide-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      # The base branch, never the head of the pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Skyfay/Workflows
+          ref: ${{ inputs.tool-ref }}
+          path: .skyfay-workflows
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          # Only what the comment needs: read the pull request, write its comment.
+          permission-pull-requests: write
+      - name: Write the guide comment
+        run: |
+          args=(pr-guide)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node .skyfay-workflows/release-tool/src/cli.ts "${args[@]}"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DRY_RUN: ${{ inputs.dry-run }}
