@@ -76,7 +76,7 @@ on:
         description: The private key of the release bot's GitHub App (with bot-client-id).
         required: false
       advisory-token:
-        description: A token that may read the repository's security advisories, so the credits of draft advisories are thanked (the workflow token cannot read drafts). Not needed with the release bot.
+        description: A token that may read the repository's security advisories, so the credits of draft advisories are named (the workflow token cannot read drafts). Not needed with the release bot.
         required: false
     outputs:
       release:

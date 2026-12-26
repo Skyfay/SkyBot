@@ -10,10 +10,10 @@ export type PullRequest = {
   body: string | null
   labels: string[]
   author: string
-  /** Logins of everyone who wrote a commit of the pull request, co-authors included. */
+  /** Logins of everyone who wrote a commit of the pull request (merge commits left out), co-authors included. */
   contributors: string[]
-  /** The issues of its `Issue: #N` lines (they link the issue, they never close it). */
-  issues: { number: number; url: string }[]
+  /** The issues of its `Issue: #N` lines (they link the issue, they never close it), with who opened each. */
+  issues: { number: number; url: string; author?: string | null }[]
   /**
    * The security advisories of `Advisory: GHSA-...` lines, with the logins GitHub credits on each.
    * `credits` is null when the advisory could not be read (a draft the token cannot see).
@@ -244,36 +244,62 @@ export function coAuthors(message: string): string[] {
   return [...message.matchAll(/^co-authored-by:.*<([^>]+)>\s*$/gim)].map((m) => loginFromEmail(m[1])).filter((l): l is string => l !== null)
 }
 
-/** Everyone to thank for a pull request: its author, commit authors, co-authors and reporters, without maintainers and bots. */
-export function thanksOf(pr: PullRequest, config: Config, owner: string): string[] {
-  const skip = new Set([owner, ...config.maintainers].map((l) => l.toLowerCase()))
+/** `@a`, `@a and @b`, `@a, @b and @c`. */
+export function nameList(logins: string[]): string {
+  const names = logins.map((l) => `@${l}`)
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "")
+}
+
+function addOnce(out: string[], seen: Set<string>, login: string): void {
+  const key = login.toLowerCase()
+  if (seen.has(key)) return
+  seen.add(key)
+  out.push(login)
+}
+
+/**
+ * Who wrote a pull request: its author first, then the authors and co-authors of its commits, each
+ * once. Bots are left out unless one opened the pull request (Dependabot, say). The owner and the
+ * maintainers are named like everyone else.
+ */
+export function authorsOf(pr: PullRequest): string[] {
   const seen = new Set<string>()
   const out: string[] = []
-  const credited = (pr.advisories ?? []).flatMap((a) => a.credits ?? [])
-  for (const login of [pr.author, ...pr.contributors, ...reportedBy(pr.body), ...credited]) {
-    const key = login.toLowerCase()
-    if (skip.has(key) || isBot(key) || seen.has(key)) continue
-    seen.add(key)
-    out.push(login)
-  }
+  addOnce(out, seen, pr.author)
+  for (const login of pr.contributors) if (!isBot(login)) addOnce(out, seen, login)
   return out
 }
 
-/** The lines of one pull request in the notes, with its scope, its issues, advisories and number, and the thanks. */
-export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: string): string[] {
+/**
+ * Who asked for a pull request: whoever opened the issues of its `Issue:` lines, the logins of its
+ * `Reported-by:` lines and the credits of its advisories, each once. Never its authors, the owner,
+ * the maintainers or bots.
+ */
+export function reportersOf(pr: PullRequest, config: Config, owner: string): string[] {
+  const seen = new Set([owner, ...config.maintainers, ...authorsOf(pr)].map((l) => l.toLowerCase()))
+  const out: string[] = []
+  const opened = pr.issues.map((i) => i.author).filter((l): l is string => !!l)
+  const credited = (pr.advisories ?? []).flatMap((a) => a.credits ?? [])
+  for (const login of [...opened, ...reportedBy(pr.body), ...credited]) if (!isBot(login)) addOnce(out, seen, login)
+  return out
+}
+
+/** The ids of the sections whose reporters reported a problem, everyone else requested the change. */
+const REPORTED = ["fix", "security"]
+
+/**
+ * The lines of one pull request in the notes, in the form of GitHub's own notes:
+ * `- **scope**: Text (GHSA-…) by @a and @b in #163, reported by @c`. The advisories are links, the
+ * pull request number and the logins stay bare, so GitHub shows them as references.
+ */
+export function entriesOf(pr: PullRequest, config: Config, owner: string): string[] {
   const { scope, text: title } = splitTitle(pr.title, config)
   const section = sectionOf(pr, config)
   const own = typeof section === "object" ? section.scope : undefined
-  // `(Issue #12) (GHSA-…) (#34) Thanks @a, @b`: the issues and advisories first, the pull request
-  // always, each a link, the thanks only when there is someone to thank.
-  const issues = pr.issues.map((i) => `[#${i.number}](${i.url})`)
-  const refs = [
-    ...(issues.length ? [`(${issues.length > 1 ? "Issues" : "Issue"} ${issues.join(", ")})`] : []),
-    ...(pr.advisories ?? []).map((a) => `([${a.id}](${a.url}))`),
-    `([#${pr.number}](https://github.com/${repo}/pull/${pr.number}))`,
-  ]
-  const people = thanksOf(pr, config, owner)
-  const tail = ` ${refs.join(" ")}${people.length ? ` Thanks ${people.map((p) => `@${p}`).join(", ")}` : ""}`
+  const advisories = (pr.advisories ?? []).map((a) => ` ([${a.id}](${a.url}))`).join("")
+  const reporters = reportersOf(pr, config, owner)
+  const verb = typeof section === "object" && REPORTED.includes(section.id) ? "reported" : "requested"
+  const tail = `${advisories} by ${nameList(authorsOf(pr))} in #${pr.number}${reporters.length ? `, ${verb} by ${nameList(reporters)}` : ""}`
   const lines = changelogSection(pr.body).map((line) => splitTitle(line, config))
   // A line of the `## Changelog` section may name its own scope, otherwise it takes the title's.
   return (lines.length ? lines : [{ scope: null, text: title }]).map((line) => {
@@ -286,7 +312,7 @@ export function entriesOf(pr: PullRequest, config: Config, repo: string, owner: 
 export type NotesSection = { id: string; title: string; bump: Bump; prs: PullRequest[]; entries: string[] }
 
 /** The visible sections in config order, the unlabeled pull requests last. Empty sections are left out. */
-export function sections(prs: PullRequest[], config: Config, repo: string, owner: string): NotesSection[] {
+export function sections(prs: PullRequest[], config: Config, owner: string): NotesSection[] {
   const byId = new Map<string, NotesSection>()
   for (const c of config.categories) byId.set(c.id, { id: c.id, title: c.title, bump: c.bump, prs: [], entries: [] })
   byId.set("", { id: "", title: config.unlabeled.title, bump: config.unlabeled.bump, prs: [], entries: [] })
@@ -304,7 +330,7 @@ export function sections(prs: PullRequest[], config: Config, repo: string, owner
     .filter((s) => s.prs.length)
     .map((s) => {
       const sorted = [...s.prs].sort((a, b) => scopeRank(a) - scopeRank(b) || a.number - b.number)
-      return { ...s, prs: sorted, entries: sorted.flatMap((pr) => entriesOf(pr, config, repo, owner)) }
+      return { ...s, prs: sorted, entries: sorted.flatMap((pr) => entriesOf(pr, config, owner)) }
     })
 }
 

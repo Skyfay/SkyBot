@@ -59,14 +59,22 @@ Advisory: GHSA-xxxx-xxxx-xxxx
 - **`## Changelog`** replaces the title in the notes with its bullets, for different wording or several lines. A bullet may bring its own scope.
 - **`## Breaking changes`** says what breaks and what to do. It is required with `changelog: breaking`, and it appears on top of the release as `⚠️ Breaking`.
 - **`## Before updating`** (or `## Upgrade notes`) works the same way on any other pull request, for example a new required setting. It appears as `⚠️ Before updating`.
-- **`Issue: #N`** links an issue (several: `Issue: #12, #15`). The issue gets a "Released in vX.Y.Z" comment.
+- **`Issue: #N`** names an issue (several: `Issue: #12, #15`). Whoever opened it is named in the notes, and the issue gets a "Released in vX.Y.Z" comment.
   - **Never write `Fixes #N`, `Closes #N`, `Resolves #N`** or another closing keyword at the start of a line. Issues are closed by hand, and the check refuses closing keywords.
-- **`Reported-by: @login`** thanks whoever reported the problem.
-- **`Advisory: GHSA-…`** links the repository's security advisory and thanks everyone it credits.
+- **`Reported-by: @login`** names someone who reported the problem without opening an issue.
+- **`Advisory: GHSA-…`** links the repository's security advisory and names everyone it credits as reporters.
 - These lines may stand anywhere in the description. They never end up in the text of a section.
-- Authors, commit authors and `Co-authored-by` co-authors are thanked automatically, except the owner, the maintainers and bots.
+- The author, commit authors and `Co-authored-by` co-authors are named automatically, the owner too. Bots are named only when one opened the pull request.
+- Reporters are the people who opened the issues, the `Reported-by` logins and the advisory credits. The owner, the maintainers and the authors are never named as reporters.
 
-A line in the notes then reads, for example, `- **learning**: Daily goals (Issue #140) (#163) Thanks @someone`, or without an issue `- **packs**: Add flags (#164)`.
+A line in the notes reads like GitHub's own notes, with one number per line:
+
+- `- **learning**: Add daily goals by @Skyfay in #163, requested by @anna`
+- `- **map**: Fix pins jumping on zoom by @Skyfay in #164, reported by @ben` (`reported by` with `changelog: fix` and `changelog: security`, `requested by` otherwise)
+- `- **i18n**: Add French translation by @anna and @ben in #165`
+- `- **account**: Check the redirect ([GHSA-…](…)) by @Skyfay in #166, reported by @carol`
+
+The issue number does not appear in the line, it is one click away on the pull request.
 
 ### Dependency updates
 

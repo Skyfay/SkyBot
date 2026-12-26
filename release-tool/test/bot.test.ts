@@ -93,16 +93,16 @@ describe("texts", () => {
     expect(RELEASE_PULL_HINT).toMatch(/^<!--[\s\S]*top of the release notes[\s\S]*-->\n$/)
   })
   it("keeps mentions quiet in previews", () => {
-    expect(quietMentions("Thanks @MicLieg and @dependabot[bot] ([#1](x))")).toBe("Thanks `@MicLieg` and `@dependabot[bot]` ([#1](x))")
+    expect(quietMentions("Add it by @MicLieg and @dependabot[bot] in #1, reported by @x")).toBe("Add it by `@MicLieg` and `@dependabot[bot]` in #1, reported by `@x`")
     expect(quietMentions("mail me at a@b.ch, see `@kept`")).toBe("mail me at a@b.ch, see `@kept`")
   })
   it("writes the preparation pull request with the notes", () => {
-    const body = prepareBody("1.2.0", "v1.2.0", "## Pairing\n\n### ✨ Features\n\n- Pairing Thanks @someone\n", config)
+    const body = prepareBody("1.2.0", "v1.2.0", "## Pairing\n\n### ✨ Features\n\n- Pairing by @someone in #3\n", config)
     expect(body).toContain("**1.2.0**")
     expect(body).toContain("`release: major`")
     expect(body).toContain("`release: beta`")
     expect(body).toContain("# Preview of v1.2.0\n\n## Pairing\n")
-    expect(body).toContain("Thanks `@someone`")
+    expect(body).toContain("by `@someone` in #3")
   })
   it("marks its comments", () => {
     expect(releasedComment("v1.2.0", "https://x/v1.2.0")).toBe("<!-- skybot:released v1.2.0 -->\nReleased in [v1.2.0](https://x/v1.2.0).")

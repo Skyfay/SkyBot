@@ -115,7 +115,7 @@ function event<T>(): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T
 }
 
-type ApiCommit = { author: { login: string } | null; commit: { message: string } }
+type ApiCommit = { author: { login: string } | null; commit: { message: string }; parents: unknown[] }
 type ApiPull = {
   number: number
   title: string
@@ -134,11 +134,11 @@ function authorOf(user: ApiPull["user"]): string {
  * The issues of the `Issue: #N` lines of a pull request. A number that is no issue of the
  * repository (a typo, a pull request) is left out with a warning.
  */
-function linkedIssues(repo: string, n: number, body: string | null): { number: number; url: string }[] {
+function linkedIssues(repo: string, n: number, body: string | null): PullRequest["issues"] {
   return issueNumbers(body).flatMap((number) => {
     try {
-      const issue = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/issues/${number}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { html_url: string; pull_request?: unknown }
-      if (!issue.pull_request) return [{ number, url: issue.html_url }]
+      const issue = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/issues/${number}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { html_url: string; pull_request?: unknown; user: ApiPull["user"] | null }
+      if (!issue.pull_request) return [{ number, url: issue.html_url, author: issue.user ? authorOf(issue.user) : null }]
     } catch {
       // not found: warned below
     }
@@ -181,7 +181,7 @@ function pullRequest(repo: string, n: number): PullRequest {
     body: pr.body,
     labels: pr.labels.map((l) => l.name),
     author: authorOf(pr.user),
-    contributors: gh<ApiCommit[]>([`repos/${repo}/pulls/${n}/commits?per_page=100`]).flatMap((c) => [
+    contributors: gh<ApiCommit[]>([`repos/${repo}/pulls/${n}/commits?per_page=100`]).filter((c) => c.parents.length < 2).flatMap((c) => [
       ...(c.author?.login ? [c.author.login] : []),
       ...coAuthors(c.commit.message),
     ]),
@@ -224,10 +224,10 @@ function notesFor(repo: string, version: string, since: string | null, head: str
   }
   const prs = pullRequestsIn(repo, since ? `${since}..${head}` : head)
   for (const { pr, id } of unreadAdvisories) {
-    console.log(`::warning::The credits of ${id} (#${pr}) could not be read, so nobody is thanked for it. Add a \`Reported-by: @login\` line to #${pr}, or give the release a token that may read security advisories (GH_ADVISORY_TOKEN).`)
-    summary(`⚠️ Credits of ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} for the thanks.`)
+    console.log(`::warning::The credits of ${id} (#${pr}) could not be read, so nobody is named for it. Add a \`Reported-by: @login\` line to #${pr}, or give the release a token that may read security advisories (GH_ADVISORY_TOKEN).`)
+    summary(`⚠️ Credits of ${id} (#${pr}) not readable: add \`Reported-by: @login\` to #${pr} to name the reporter.`)
   }
-  const list = sections(prs, config, repo, repo.split("/")[0])
+  const list = sections(prs, config, repo.split("/")[0])
   return {
     version,
     title: releaseTitle(version),
@@ -262,7 +262,7 @@ function prepare(wanted: string, beta: boolean, write: boolean): void {
     version = wanted === "auto" ? current : resolveVersion(wanted, current)
   } else {
     const prs = pullRequestsIn(repo, `${lastRelease}..HEAD`)
-    const bump = bumpOf(sections(prs, config, repo, repo.split("/")[0]))
+    const bump = bumpOf(sections(prs, config, repo.split("/")[0]))
     if (wanted === "auto") {
       if (!bump) return summary(`Nothing to release since ${lastRelease}: no pull request with a changelog label for the notes.`)
       version = nextVersion(lastRelease, bump)
@@ -431,7 +431,7 @@ function releasePr(dryRun: boolean): void {
   const override: Override = preparePull ? overrideOf(preparePull.labels.map((l) => l.name), config) : { bump: null, beta: false }
   if (override.beta && !config.prerelease) summary(`⚠️ \`${config.releaseLabelPrefix}beta\` is ignored: prereleases are off (\`prerelease\` in .github/release.json).`)
   const stable = highestTag(all, true)
-  const bump = stable ? bumpOf(sections(pullRequestsIn(repo, `${stable}..HEAD`), config, repo, owner)) : null
+  const bump = stable ? bumpOf(sections(pullRequestsIn(repo, `${stable}..HEAD`), config, owner)) : null
   const next = nextReleaseVersion(all, devVersion, bump, override, config)
   const todo = plan(devVersion, all, next)
   summary(`${dev} is at ${devVersion}${isPending(devVersion, all) ? " (not released yet)" : ""}, last tag ${highestTag(all) ?? "none"}, next release ${next ?? "none"}${override.bump || override.beta ? ` (labels: ${[override.bump, override.beta ? "beta" : null].filter(Boolean).join(", ")})` : ""}.`)
