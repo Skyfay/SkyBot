@@ -52,7 +52,7 @@ import {
   advisoryUrl,
   bodyProblem,
   bumpOf,
-  coAuthors,
+  commitContributors,
   isBot,
   issueNumbers,
   isChange,
@@ -129,7 +129,7 @@ function event<T>(): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T
 }
 
-type ApiCommit = { author: { login: string } | null; commit: { message: string }; parents: unknown[] }
+type ApiCommit = { sha: string; author: { login: string } | null; commit: { message: string }; parents: unknown[] }
 type ApiPull = {
   number: number
   title: string
@@ -188,10 +188,23 @@ function advisoryDetails(repo: string, id: string): { credits: string[]; severit
   }
 }
 
-const pullRequests = new Map<number, PullRequest>()
+const pullRequests = new Map<string, PullRequest>()
 
-function pullRequest(repo: string, n: number): PullRequest {
-  const known = pullRequests.get(n)
+/** Whether a commit is in `ref` (the tag of the previous release) already. False when the commit is not in the repository. */
+function isReleased(sha: string, ref: string | null): boolean {
+  if (!ref) return false
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", sha, ref], { cwd: root, stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** A merged pull request. `since` is the tag of the previous release: commits it holds already do not make anyone an author. */
+function pullRequest(repo: string, n: number, since: string | null): PullRequest {
+  const key = `${since ?? ""}#${n}`
+  const known = pullRequests.get(key)
   if (known) return known
   const pr = gh<ApiPull>([`repos/${repo}/pulls/${n}`])
   const result: PullRequest = {
@@ -200,10 +213,14 @@ function pullRequest(repo: string, n: number): PullRequest {
     body: pr.body,
     labels: pr.labels.map((l) => l.name),
     author: authorOf(pr.user),
-    contributors: gh<ApiCommit[]>([`repos/${repo}/pulls/${n}/commits?per_page=100`]).filter((c) => c.parents.length < 2).flatMap((c) => [
-      ...(c.author?.login ? [c.author.login] : []),
-      ...coAuthors(c.commit.message),
-    ]),
+    contributors: commitContributors(
+      gh<ApiCommit[]>([`repos/${repo}/pulls/${n}/commits?per_page=100`]).map((c) => ({
+        login: c.author?.login ?? null,
+        message: c.commit.message,
+        merge: c.parents.length > 1,
+        released: isReleased(c.sha, since),
+      })),
+    ),
     issues: linkedIssues(repo, n, pr.body),
     advisories: advisoryIds(pr.body).map((id) => {
       const details = advisoryDetails(repo, id)
@@ -213,7 +230,7 @@ function pullRequest(repo: string, n: number): PullRequest {
     headRef: pr.head.ref,
     baseRef: pr.base.ref,
   }
-  pullRequests.set(n, result)
+  pullRequests.set(key, result)
   return result
 }
 
@@ -224,7 +241,8 @@ function tags(): string[] {
 /** The pull requests merged in `range` (`v1.0.0..HEAD`, or `HEAD` for the whole history), oldest first. */
 function pullRequestsIn(repo: string, range: string): PullRequest[] {
   const subjects = run("git", ["log", "--merges", "--format=%s", range]).split("\n")
-  return mergedPullRequests(subjects).map((n) => pullRequest(repo, n))
+  const since = range.includes("..") ? range.split("..")[0] : null
+  return mergedPullRequests(subjects).map((n) => pullRequest(repo, n, since))
 }
 
 function currentVersion(): string {

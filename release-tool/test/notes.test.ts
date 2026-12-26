@@ -9,6 +9,7 @@ import {
   bumpOf,
   changelogSection,
   coAuthors,
+  commitContributors,
   dockerSection,
   authorsOf,
   entriesOf,
@@ -275,6 +276,21 @@ describe("people", () => {
     expect(loginFromEmail("12345+MicLieg@users.noreply.github.com")).toBe("MicLieg")
     expect(loginFromEmail("someone@example.com")).toBeNull()
     expect(coAuthors("Fix it\n\nCo-authored-by: Mic <1+MicLieg@users.noreply.github.com>\nCo-authored-by: X <x@example.com>")).toEqual(["MicLieg"])
+  })
+
+  it("leaves out merge commits and commits an earlier release holds already", () => {
+    const c = (login: string | null, extra: Partial<{ message: string; merge: boolean; released: boolean }> = {}) => ({ login, message: "Change", merge: false, released: false, ...extra })
+    expect(
+      commitContributors([
+        c("alanchan-io", { message: "Add zh-TW\n\nCo-authored-by: Mic <1+MicLieg@users.noreply.github.com>" }),
+        // The owner's commit on main, older than the branch, came along when the branch was updated.
+        c("Skyfay", { released: true }),
+        c("Skyfay", { merge: true }),
+        c(null),
+      ]),
+    ).toEqual(["alanchan-io", "MicLieg"])
+    // A commit of the owner written for the pull request still counts.
+    expect(commitContributors([c("alanchan-io"), c("Skyfay")])).toEqual(["alanchan-io", "Skyfay"])
   })
 })
 

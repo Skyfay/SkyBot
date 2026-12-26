@@ -252,6 +252,16 @@ export function coAuthors(message: string): string[] {
   return [...message.matchAll(/^co-authored-by:.*<([^>]+)>\s*$/gim)].map((m) => loginFromEmail(m[1])).filter((l): l is string => l !== null)
 }
 
+/**
+ * The logins of the commits of a pull request: each author and the co-authors of its message.
+ * Merge commits are left out, and so are commits an earlier release holds already: a branch that
+ * started from main, or was updated from it, carries commits of main that are not on dev, and
+ * GitHub lists them as commits of the pull request although nobody wrote them for it.
+ */
+export function commitContributors(commits: { login: string | null; message: string; merge: boolean; released: boolean }[]): string[] {
+  return commits.filter((c) => !c.merge && !c.released).flatMap((c) => [...(c.login ? [c.login] : []), ...coAuthors(c.message)])
+}
+
 /** `@a`, `@a and @b`, `@a, @b and @c`. */
 export function nameList(logins: string[]): string {
   const names = logins.map((l) => `@${l}`)
