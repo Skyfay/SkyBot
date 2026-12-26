@@ -61,10 +61,12 @@ export function plan(devVersion: string, tags: string[], next: string | null): P
 }
 
 /** The description the bot gives the pull request dev → main: only a hint, which the release leaves out. */
-export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text written here (Markdown, English) appears at the top of the release notes. Keep the title `Release`. -->\n"
+export const RELEASE_PULL_HINT = "<!-- Optional, for something special: text written here (Markdown, English) appears at the top of the release notes. The bot keeps the title `Release vX.Y.Z` in step with the version. -->\n"
 
-/** The title of the pull request dev → main: a release has no subtitle. */
-export const RELEASE_PULL_TITLE = "Release"
+/** The title of the pull request dev → main: the version it releases, no subtitle. */
+export function releasePullTitle(version: string): string {
+  return `Release v${version.replace(/^v/, "")}`
+}
 
 /** Mentions in a preview would notify people on every update, code spans do not. */
 export function quietMentions(text: string): string {
@@ -89,6 +91,23 @@ export function shortReferences(text: string, repo: string): string {
 }
 
 export const PREPARE_MARKER = "<!-- skybot:release-prepare -->"
+export const RELEASE_PREVIEW_MARKER = "<!-- skybot:release-preview -->"
+
+/**
+ * The one comment of the bot on the release pull request: the notes the release will get, with
+ * the intro from the description, names and numbers short like in the preparation pull request.
+ */
+export function releasePreviewComment(title: string, notes: string, repo: string): string {
+  return [
+    RELEASE_PREVIEW_MARKER,
+    `# Preview of ${title}`,
+    "",
+    "The release bot updates this comment after every merge into `dev`. Text written in the description of this pull request goes on top of the notes.",
+    "",
+    shortReferences(quietMentions(notes), repo).trim(),
+    "",
+  ].join("\n")
+}
 export const MANUAL_MARKER = "<!-- skybot:release-prepare-manual"
 export const RELEASED_MARKER = "<!-- skybot:released"
 

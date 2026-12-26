@@ -476,11 +476,11 @@ export function releasePullRequestVersion(title: string): string | null | undefi
   return m ? (m[1] ?? null) : undefined
 }
 
-/** The message of the release pull request's title check, or null when the title is `Release` or `Release v<version>`. */
+/** The message of the release pull request's title check, or null when the title is `Release v<version>` (the bot's) or `Release`. */
 export function releasePullRequestTitleProblem(title: string, version: string): string | null {
   const named = releasePullRequestVersion(title)
-  if (named === undefined) return `Title the release pull request \`Release\` (or \`Release v${version}\`): a release has no subtitle. Text for the top of the release notes goes in the description.`
-  if (named && named !== version) return `The title names ${named}, but the version is ${version}. Write \`Release\` or \`Release v${version}\`.`
+  if (named === undefined) return `Title the release pull request \`Release v${version}\` (the release bot sets it): a release has no subtitle. Text for the top of the release notes goes in the description.`
+  if (named && named !== version) return `The title names ${named}, but the version is ${version}. Write \`Release v${version}\`, the release bot also sets it after the next merge into dev.`
   return null
 }
 

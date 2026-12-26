@@ -2,7 +2,7 @@
 # (`changelog: feature`, ..., or `changelog: internal`), a title that can be a line in the notes
 # and, with `changelog: breaking`, a `## Breaking changes` section, pull requests of bots too. A
 # release pull request (dev → main) needs a version above the last tag instead, its title is
-# `Release` (or `Release vX.Y.Z`). See README.md.
+# `Release vX.Y.Z` (or `Release`). See README.md.
 #
 # Call it from a workflow that runs on pull_request:
 #

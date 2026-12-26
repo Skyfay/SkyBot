@@ -8,7 +8,7 @@
 #      for a prerelease). It sets the version in every version file, its description previews the
 #      notes, and it carries `changelog: internal`. It is closed when nothing waits for a release,
 #      and left alone once someone else commits to its branch.
-#   2. opens the release pull request dev → main, titled `Release`, once a version on
+#   2. opens the release pull request dev → main, titled `Release vX.Y.Z`, once a version on
 #      dev waits for its release (the preparation pull request was merged). Text written in its
 #      description appears at the top of the release notes.
 #
