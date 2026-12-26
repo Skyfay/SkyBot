@@ -46,6 +46,10 @@ export type Config = {
   releaseLabels: Hidden[]
   /** The branch of the release preparation pull request the bot keeps up to date. */
   releasePrepareBranch: string
+  /** The label of an issue whose pull request is merged into dev and waits for its release. Null for none. */
+  nextReleaseLabel: { name: string; color: string; description: string } | null
+  /** A good title for the guide comment on pull requests of contributors, like `storage: Keep the real age of a remote listing`. */
+  titleExample: string | null
   /** The scopes a title starts with, in the order the notes group them. Without any, titles need no scope. */
   scopes: Scope[]
   /** Scopes only for pull requests labelled internal. */

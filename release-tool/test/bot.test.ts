@@ -10,6 +10,11 @@ import {
   prepareBody,
   quietMentions,
   advisoryReminder,
+  guideComment,
+  guideProblems,
+  issuesOf,
+  issuesToUnlabel,
+  needsGuide,
   releasePreviewComment,
   RELEASE_PREVIEW_MARKER,
   shortReferences,
@@ -17,7 +22,7 @@ import {
   releasePullTitle,
   RELEASE_PULL_HINT,
 } from "../src/bot.ts"
-import { config } from "./helpers.ts"
+import { config, pr } from "./helpers.ts"
 
 const none = { bump: null, beta: false }
 
@@ -150,5 +155,89 @@ describe("advisory reminder", () => {
     expect(advisoryReminder("v5.2.0", "Skyfay", [a("GHSA-aaaa-bbbb-cccc", "published"), a("GHSA-dddd-eeee-ffff", "closed")])).toBeNull()
     expect(advisoryReminder("v5.2.0", "Skyfay", [])).toBeNull()
     expect(advisoryReminder("v1.0.0", "Skyfay", [a("GHSA-aaaa-bbbb-cccc", "draft")])).toContain("This security advisory of the release is not published yet")
+  })
+})
+
+describe("next-release label", () => {
+  const issue = (number: number) => ({ number, url: `https://github.com/Skyfay/SkyLearn/issues/${number}`, author: "anna" })
+
+  it("takes the issues of the change pull requests, not of release pull requests or bots", () => {
+    const prs = [
+      pr(10, "learning: Show the forecast", ["feature"], { issues: [issue(3), issue(5)] }),
+      pr(11, "learning: Fix the forecast", ["fix"], { issues: [issue(3)] }),
+      pr(12, "Release v1.2.0", ["internal"], { issues: [issue(7)], headRef: "dev", baseRef: "main" }),
+      pr(13, "release: Prepare v1.2.0", ["internal"], { issues: [issue(8)], headRef: "skyfay/release-next" }),
+      pr(14, "deps: Update vitest", ["dependencies"], { issues: [issue(9)], author: "renovate[bot]" }),
+      pr(15, "stats: Show the streak", ["feature"]),
+    ]
+    expect(issuesOf(prs, config)).toEqual([3, 5])
+  })
+
+  it("keeps the label on an issue a pull request after the release names again", () => {
+    expect(issuesToUnlabel([3, 5, 9], [5, 12])).toEqual([3, 9])
+    expect(issuesToUnlabel([3], [])).toEqual([3])
+  })
+
+  it("is on by default and can be switched off", () => {
+    expect(config.nextReleaseLabel?.name).toBe("status: next release")
+  })
+})
+
+describe("guide for contributors", () => {
+  const scopes = { name: "contributing guide", url: "https://github.com/Skyfay/SkyLearn/blob/HEAD/CONTRIBUTING.md#pull-request-titles" }
+  const withExample = { ...config, titleExample: "learning: Show the due forecast" }
+
+  it("is only for contributors", () => {
+    expect(needsGuide("ben", "CONTRIBUTOR", "Skyfay", config)).toBe(true)
+    expect(needsGuide("ben", "FIRST_TIME_CONTRIBUTOR", "Skyfay", config)).toBe(true)
+    expect(needsGuide("ben", "NONE", "Skyfay", config)).toBe(true)
+    expect(needsGuide("Skyfay", "OWNER", "Skyfay", config)).toBe(false)
+    expect(needsGuide("skyfay", "NONE", "Skyfay", config)).toBe(false)
+    expect(needsGuide("anna", "COLLABORATOR", "Skyfay", config)).toBe(false)
+    expect(needsGuide("anna", "MEMBER", "Skyfay", config)).toBe(false)
+    expect(needsGuide("renovate[bot]", "NONE", "Skyfay", config)).toBe(false)
+    expect(needsGuide("max", "NONE", "Skyfay", { ...config, maintainers: ["Max"] })).toBe(false)
+  })
+
+  it("finds what is missing", () => {
+    expect(guideProblems({ title: "learning: Show the forecast", labels: [], author: "ben" }, config)).toEqual({ title: null, label: true })
+    expect(guideProblems({ title: "learning: Show the forecast", labels: ["changelog: feature"], author: "ben" }, config)).toEqual({ title: null, label: false })
+    expect(guideProblems({ title: "Fix typo", labels: ["changelog: fix"], author: "ben" }, config).title).toContain("Start the title with a scope")
+    expect(guideProblems({ title: "learning: show the forecast.", labels: [], author: "ben" }, config).title).toBe("Start the text with a capital letter.")
+    // An internal scope is fine as long as the label is not set yet.
+    expect(guideProblems({ title: "ci: Cache the store", labels: [], author: "ben" }, config).title).toBeNull()
+  })
+
+  it("lists both missing things", () => {
+    const body = guideComment("ben", "Skyfay", { title: "Start the title with a scope.", label: true }, false, withExample, scopes)!
+    expect(body).toBe(
+      [
+        "<!-- skybot:pr-guide -->",
+        "Thanks for the pull request, @ben! Two small things are missing:",
+        "",
+        "- **Title:** It becomes a line in the release notes, so please write it as `scope: What changed`, for example `learning: Show the due forecast`. All scopes are in the [contributing guide](https://github.com/Skyfay/SkyLearn/blob/HEAD/CONTRIBUTING.md#pull-request-titles). The check says: Start the title with a scope.",
+        "- **Label:** Nothing to do for you. @Skyfay will add the `changelog: …` label.",
+        "",
+      ].join("\n"),
+    )
+    expect(body).not.toContain(";")
+  })
+
+  it("lists only what is missing", () => {
+    const body = guideComment("ben", "Skyfay", { title: null, label: true }, false, config, scopes)!
+    expect(body).toContain("One small thing is missing:")
+    expect(body).not.toContain("**Title:**")
+    expect(guideComment("ben", "Skyfay", { title: "x.", label: false }, false, config, scopes)).not.toContain("for example")
+  })
+
+  it("says nothing when all was right from the start, and thanks once fixed", () => {
+    expect(guideComment("ben", "Skyfay", { title: null, label: false }, false, config, scopes)).toBeNull()
+    expect(guideComment("ben", "Skyfay", { title: null, label: false }, true, config, scopes)).toBe("<!-- skybot:pr-guide -->\nTitle and label are all set. Thanks, @ben!\n")
+  })
+
+  it("asks for no scope in a repository without scopes", () => {
+    const body = guideComment("ben", "Skyfay", { title: "Start the text with a capital letter.", label: false }, false, { ...config, scopes: [] }, scopes)!
+    expect(body).toContain("so please write it as what changed, starting with a capital letter. The check says")
+    expect(body).not.toContain("All scopes")
   })
 })

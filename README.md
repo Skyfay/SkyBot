@@ -3,15 +3,15 @@
 The shared release flow of the Skyfay repositories: one way to label pull requests, write release notes, set versions and publish releases with their Docker images. Every repository calls the reusable workflows of this repository and keeps only a small configuration of its own.
 
 - [`release-tool/`](release-tool): release notes, versions and pull request checks (TypeScript, Node 24, no runtime dependencies).
-- [`.github/workflows/`](.github/workflows): the reusable workflows `pr-check.yml`, `release-pr.yml` (the release bot), `release.yml` and `image-pr-build.yml`.
+- [`.github/workflows/`](.github/workflows): the reusable workflows `pr-check.yml`, `pr-guide.yml` (the comment for contributors), `release-pr.yml` (the release bot), `release.yml` and `image-pr-build.yml`.
 - [`AGENTS.md`](AGENTS.md): the rules for writing pull requests and handling releases, for agents and people. This README is the reference for setting it up.
 
 ## The flow
 
-1. **Every pull request** into `dev` gets exactly one changelog label and a title that can stand in the release notes. The `pr-check` workflow refuses it otherwise.
-2. **The release bot** keeps a release preparation pull request (`skyfay/release-next` → `dev`) up to date after every merge into `dev`: it sets the version of the next release in the version files and previews the notes in its description. A `release: major`, `release: minor` or `release: patch` label on it chooses another version, `release: beta` a prerelease, and `release: security notice` or `release: no security notice` adds or leaves out the security notice.
+1. **Every pull request** into `dev` gets exactly one changelog label and a title that can stand in the release notes. The `pr-check` workflow refuses it otherwise. On a pull request of a contributor, the bot writes one comment that says what is missing (`pr-guide`, below).
+2. **The release bot** keeps a release preparation pull request (`skyfay/release-next` → `dev`) up to date after every merge into `dev`: it sets the version of the next release in the version files and previews the notes in its description. The issues named in the `Issue:` lines of the pull requests merged since the last tag get the label `status: next release`, so an issue shows that its fix waits for a release. A `release: major`, `release: minor` or `release: patch` label on it chooses another version, `release: beta` a prerelease, and `release: security notice` or `release: no security notice` adds or leaves out the security notice.
 3. **Merging the preparation pull request** makes the bot open the release pull request (`dev` → `main`), titled `Release vX.Y.Z` with the version of the version files. The bot changes the title when the version on `dev` changes (plain `Release` is accepted too): a release has no subtitle, and the check fails on any other title. Text written in its description (optional, for something special, Markdown, English) appears at the top of the release notes. The bot shows the notes the release will get, intro included, in one comment on it and updates that comment after every merge into `dev`. Nobody types the version: it comes from the version files. Its check fails while the version is not above the last tag.
-4. **Merging it** runs `release.yml` on `main`: notes and title from the pull requests merged since the last tag, images built and smoke-tested per platform, pushed and tagged, and only then the GitHub release with its tag. The bot then comments "Released in vX.Y.Z" on every pull request of the release and on the issues named in their `Issue:` lines. When a security advisory of an `Advisory:` line is still a draft (or in triage), it mentions the owner once on the merged release pull request with the id and link of each, nothing about the vulnerability, so the owner publishes it. The bot never publishes an advisory itself. If a step fails, nothing is published, fix the cause and re-run the failed jobs.
+4. **Merging it** runs `release.yml` on `main`: notes and title from the pull requests merged since the last tag, images built and smoke-tested per platform, pushed and tagged, and only then the GitHub release with its tag. The bot then comments "Released in vX.Y.Z" on every pull request of the release and on the issues named in their `Issue:` lines, and takes `status: next release` off those issues. An issue that a pull request merged into `dev` after the release names again keeps the label for the next release. The bot never closes an issue. When a security advisory of an `Advisory:` line is still a draft (or in triage), it mentions the owner once on the merged release pull request with the id and link of each, nothing about the vulnerability, so the owner publishes it. The bot never publishes an advisory itself. If a step fails, nothing is published, fix the cause and re-run the failed jobs.
 
 Without the bot (or to look ahead), `pnpm release:preview` prints the next version, the title and the notes, and `pnpm release:prepare` writes the version into the version files for a pull request into `dev`.
 
@@ -106,10 +106,12 @@ Every key is optional, the shared defaults are in [`release-tool/defaults.json`]
 | `releaseBranch`, `devBranch` | `main` and `dev` unless set. |
 | `categories` | Replaces the shared categories completely. Rarely needed. |
 | `releasePrepareBranch` | The branch of the bot's preparation pull request, `skyfay/release-next` unless set. |
+| `nextReleaseLabel` | The label of issues whose pull request waits on `dev` for its release, `{ "name": "status: next release", "color": "0e8a16", "description": "…" }` unless set, `null` for none. |
+| `titleExample` | A good title of the repository for the comment on pull requests of contributors, like `"storage: Keep the real age of a remote listing"`. Without it the comment shows no example. |
 
 Merge pull requests with a merge commit: the tool finds them through the subjects of the merge commits since the last tag, GitHub's default subject (`Merge pull request #12 from …`) or the pull request title with its number (`Add flags (#12)`, when the repository sets the subject of merge commits to the title). A squash or rebase merge leaves no merge commit, so its pull request is missing from the notes.
 
-Create the labels (`changelog: …` and `release: …`) once with `node <Workflows>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
+Create the labels (`changelog: …`, `release: …` and `status: next release`) once with `node <Workflows>/release-tool/src/cli.ts labels` in the repository (needs `gh`).
 
 ### The release bot
 
@@ -126,6 +128,16 @@ Rules the bot keeps:
 - The preparation pull request carries `changelog: internal`, so it never appears in the notes. When nothing waits for a release (only internal pull requests since the last tag), the bot closes it.
 - A version on `dev` above every tag waits for its release: the bot opens the release pull request `dev` → `main` unless one is open, and does not touch its title afterwards. A prerelease waiting there is released before the bot prepares the next version.
 - Every run computes everything again, and a newer run cancels an older one.
+- After every merge into `dev` it gives `status: next release` to the issues of the `Issue:` lines of the pull requests merged since the last tag (not to those of release pull requests or bots). It writes no comment there and never closes an issue. A label removed by hand comes back with the next merge while the pull request waits for its release.
+
+### The comment for contributors
+
+`pr-guide.yml` comments on pull requests of contributors: everyone but the owner, the `maintainers`, collaborators, members of the organisation and bots. One comment of the bot, updated in place (marker `<!-- skybot:pr-guide -->`), lists only what is missing:
+
+- **Title:** when the title check fails, how to write it (`scope: What changed`, the `titleExample` of the repository, a link to the "Pull request titles" section of `CONTRIBUTING.md`, or to `.github/release.json` without one) and what the check says. A title with an internal scope (`ci: …`) passes, the owner decides about the label.
+- **Label:** contributors cannot set labels, so it says that the owner adds the `changelog: …` label.
+
+Once nothing is missing, the comment says "Title and label are all set". A pull request that is right from the start gets no comment. Pull requests from forks get no secrets on `pull_request`, so the caller runs on `pull_request_target`, which runs from the default branch with the repository's secrets. The workflow never checks out or runs the code of the pull request: it reads the pull request through the API and the configuration from the default branch. A new caller works once it is on `main`. The app's token is limited to pull requests.
 
 ### Workflows
 
@@ -170,6 +182,24 @@ jobs:
     with:
       client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+```
+
+```yaml
+# .github/workflows/pr-guide.yml
+name: Contributor guide
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, labeled, unlabeled]
+permissions:
+  contents: read
+jobs:
+  guide:
+    name: Contributor guide
+    uses: Skyfay/Workflows/.github/workflows/pr-guide.yml@v1
+    with:
+      client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
     secrets:
       app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
 ```
@@ -229,6 +259,8 @@ jobs:
 **`release.yml` inputs:** `images` (below, `[]` for none), `platforms` (JSON list, default amd64 and arm64, each on a native runner), `dockerhub-username` (empty: GHCR only), `dockerhub-namespace` (default the owner in lower case), `dockerhub-readme` (default `README.md`, empty for none, not for prereleases), `assets-artifact` (an artifact of the same run whose files are attached to the release), `environment` (a GitHub environment to wait for before anything is pushed), `dry-run` (build and smoke-test, push and publish nothing. The notes, title and Docker tags land in the run summary and the `release` artifact), `tag` (with `dry-run`: the notes of a published tag again, to compare), `bot-client-id` (the release bot's client ID or the deprecated `bot-app-id`, for its comments after the release and the credits of draft advisories), `tool-ref`. Secrets: `dockerhub-token`, `bot-private-key` (with `bot-client-id`), `advisory-token` (optional, see the advisory line above). Secrets are passed explicitly, never with `secrets: inherit`.
 
 **`release-pr.yml` inputs:** `client-id` (the app's client ID, or the deprecated `app-id`), `dry-run` (check the app's installation and permissions, warn instead of failing, and print what the bot would do), `tool-ref`. Secret: `app-private-key`.
+
+**`pr-guide.yml` inputs:** `client-id` (the app's client ID), `dry-run` (print the comment instead of writing it), `tool-ref`. Secret: `app-private-key`.
 
 **An image** is an object with `name` (the repository on GHCR, `ghcr.io/<owner>/<name>`, and on Docker Hub), `context` (default `.`), `dockerfile`, `build-args` (lines `KEY=value`, `VERSION=<tag>` is always passed), `description` and `license` (OCI labels), and its smoke test: `health` (a path on `port`, default 3000, or a full URL, must answer within `timeout` seconds, default 60) with `env` (variables) and `random-env` (names set to random values), or `smoke` (a shell command that tests `$IMAGE_REF` itself). `readme` overrides `dockerhub-readme` for the image. An extra image that is a fixed tag of another repository, like a CI helper published as `myapp:ci`, sets `repository` (where it is pushed, default `name`), `tags` (fixed tags such as `["ci"]` in place of the release's version tags) and `"stable-only": true` (left out of prereleases), its README is not pushed. Example: `{"name": "myapp-ci", "context": "ci", "repository": "myapp", "tags": ["ci"], "stable-only": true}`.
 
